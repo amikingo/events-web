@@ -1,9 +1,9 @@
 /**
- * The receipt behind the link in the order confirmation SMS (`/r/{reference}#{key}`). No sign-in.
+ * The receipt behind the link in the order confirmation SMS (`/r/{reference}?k={key}`). No sign-in.
  *
  *   GET /v1/public/receipts/:reference   header X-Receipt-Key; a wrong key, or an order never completed, is 404
  *
- * Read only: never a ticket code or a holder's name. The key stays out of the address sent to any server.
+ * Read only: never a ticket code or a holder's name.
  */
 import { apiRequest } from "@/lib/api-client";
 import type { OrderStatus } from "@/lib/api/orders";

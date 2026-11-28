@@ -1,7 +1,7 @@
 "use client";
 
 import { ReceiptText } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -15,12 +15,6 @@ import { getReceipt } from "@/lib/api/receipts";
 import type { Receipt } from "@/lib/api/receipts";
 import { formatMomentFull } from "@/lib/ethiopian-datetime";
 import { formatPrice } from "@/lib/price";
-
-/** The key after the `#` of the link. */
-function subscribeToHash(changed: () => void) {
-  window.addEventListener("hashchange", changed);
-  return () => window.removeEventListener("hashchange", changed);
-}
 
 function ReceiptCard({ receipt }: { receipt: Receipt }) {
   const { event, organization, payment, currency } = receipt;
@@ -68,16 +62,10 @@ function ReceiptCard({ receipt }: { receipt: Receipt }) {
 }
 
 /** The receipt a buyer opens from the order SMS: what was bought, the total and the payment. No ticket codes. */
-export function ReceiptView({ reference }: { reference: string }) {
-  // Unknown while the page is made on the server (undefined): the server never receives what follows the `#`.
-  const key = useSyncExternalStore(
-    subscribeToHash,
-    () => window.location.hash.slice(1),
-    () => undefined,
-  );
+export function ReceiptView({ reference, receiptKey: key }: { reference: string; receiptKey: string }) {
   const [attempt, setAttempt] = useState(0);
   // What was found for which request, so an older answer is never shown for a newer link.
-  const request = `${reference}#${key}#${attempt}`;
+  const request = `${reference}|${key}|${attempt}`;
   const [found, setFound] = useState<{ request: string; receipt?: Receipt; missing?: boolean; failure?: string } | null>(null);
 
   useEffect(() => {
@@ -96,7 +84,7 @@ export function ReceiptView({ reference }: { reference: string }) {
 
   const result = found?.request === request ? found : null;
 
-  if (key === "" || result?.missing) {
+  if (!key || result?.missing) {
     return <EmptyState size="lg" icon={<ReceiptText />} title="We couldn't find this receipt" description="Open the whole link from your ticket SMS." />;
   }
   if (result?.failure) {
