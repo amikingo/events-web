@@ -2,6 +2,7 @@
 
 import { ReceiptText } from "lucide-react";
 import { useEffect, useState } from "react";
+import { OrderTickets } from "@/components/marketplace/public/order-tickets";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -9,12 +10,46 @@ import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusPill } from "@/components/ui/status-pill";
 import { SummaryCard } from "@/components/ui/summary-card";
-import { ApiError } from "@/lib/api-client";
+import { ApiError, assetUrl } from "@/lib/api-client";
 import { describeApiError } from "@/lib/api/errors";
+import { getPublicEvent } from "@/lib/api/public-events";
+import type { PublicEventDetail } from "@/lib/api/public-events";
 import { getReceipt } from "@/lib/api/receipts";
 import type { Receipt } from "@/lib/api/receipts";
 import { formatMomentFull } from "@/lib/ethiopian-datetime";
 import { formatPrice } from "@/lib/price";
+
+/** The order's tickets under the receipt, with the event's cover and venue read from its public page. */
+function ReceiptTickets({ receipt }: { receipt: Receipt }) {
+  const { organization, event, tickets } = receipt;
+  const [live, setLive] = useState<PublicEventDetail | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    getPublicEvent(organization.slug, event.slug, controller.signal)
+      .then(setLive)
+      .catch(() => undefined); // The receipt's own copy of the event still shows.
+    return () => controller.abort();
+  }, [organization.slug, event.slug]);
+  const venue = live?.venue ?? event.venue;
+
+  if (!tickets?.length) return null;
+  return (
+    <section aria-labelledby="receipt-tickets" className="flex flex-col gap-6">
+      <h2 id="receipt-tickets" className="m-0 text-center type-h2 text-text">
+        {tickets.length === 1 ? "Your ticket" : "Your tickets"}
+      </h2>
+      {tickets.some((t) => t.code) && <p className="m-0 -mt-4 text-center type-body-sm text-text-soft">Anyone with this link can use them, so share it with care.</p>}
+      <OrderTickets
+        organization={organization}
+        event={event}
+        startsAt={live?.starts_at ?? event.starts_at}
+        venue={venue ? [venue.name, venue.city].filter(Boolean).join(", ") : null}
+        coverUrl={live?.cover ? assetUrl(live.cover.url) : null}
+        tickets={tickets}
+      />
+    </section>
+  );
+}
 
 function ReceiptCard({ receipt }: { receipt: Receipt }) {
   const { event, organization, payment, currency } = receipt;
@@ -61,7 +96,7 @@ function ReceiptCard({ receipt }: { receipt: Receipt }) {
   );
 }
 
-/** The receipt a buyer opens from the order SMS: what was bought, the total and the payment. No ticket codes. */
+/** The receipt a buyer opens from the order SMS: what was bought, the total, the payment and the tickets. */
 export function ReceiptView({ reference, receiptKey: key }: { reference: string; receiptKey: string }) {
   const [attempt, setAttempt] = useState(0);
   // What was found for which request, so an older answer is never shown for a newer link.
@@ -113,5 +148,12 @@ export function ReceiptView({ reference, receiptKey: key }: { reference: string;
       </Card>
     );
   }
-  return <ReceiptCard receipt={result.receipt} />;
+  return (
+    <div className="flex flex-col gap-10">
+      <div className="mx-auto w-full max-w-[528px]">
+        <ReceiptCard receipt={result.receipt} />
+      </div>
+      <ReceiptTickets receipt={result.receipt} />
+    </div>
+  );
 }

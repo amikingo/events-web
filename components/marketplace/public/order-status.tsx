@@ -5,15 +5,13 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CalendarDays, CalendarPlus, CalendarX2, CheckCircle2, Clock, CreditCard, DoorOpen } from "lucide-react";
 import { useSession } from "@/app/auth/session";
 import { Button } from "@/components/ui/button";
-import { EventTicket } from "@/components/checkout/event-ticket";
-import { TicketDesignPicker } from "@/components/checkout/ticket-design";
+import { OrderTickets } from "@/components/marketplace/public/order-tickets";
 import { ShareButton } from "@/components/marketplace/share-button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { IconTile } from "@/components/ui/icon-tile";
 import { Skeleton } from "@/components/ui/skeleton";
-import { StatusPill } from "@/components/ui/status-pill";
 import { ApiError, assetUrl } from "@/lib/api-client";
 import { describeApiError } from "@/lib/api/errors";
 import { checkPublicOrder, getPublicOrder, startPublicPayment } from "@/lib/api/orders";
@@ -24,7 +22,6 @@ import { formatMomentFull } from "@/lib/ethiopian-datetime";
 import { readOrderToken } from "@/lib/order-tokens";
 import { wasPriceChanged } from "@/lib/price-change";
 import { formatPrice, isFreePrice } from "@/lib/price";
-import { usePublicTicketLook } from "@/lib/ticket-design-share";
 
 /** How long to wait between looks at an order that's waiting for payment. */
 const POLL_MS = 5000;
@@ -86,8 +83,6 @@ function downloadCalendar(order: PublicOrder) {
 /** The stored token doesn't change while the page is open: nothing to subscribe to. */
 const noSubscription = () => () => undefined;
 
-const holderName = (h: { first_name: string; last_name: string | null } | null) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : "Unnamed ticket");
-
 /**
  * The buyer's order, where Cheche Pay sends them back. With the token this browser kept at checkout: ask Cheche Pay
  * once on arrival (`/check`), then look again every 5 seconds while the order waits for payment. Pending: the hold's
@@ -125,8 +120,6 @@ export function OrderStatusView({ reference }: { reference: string }) {
     return () => controller.abort();
   }, [eventKey]);
   const countdown = useCountdown(order?.status === "PENDING_PAYMENT" ? order.hold_expires_at : null);
-  // The organizer's ticket design, when they saved one: then it's the only one.
-  const design = usePublicTicketLook(order?.organization.slug, order?.event.slug);
 
   // On arrival: read the order. Only if it's waiting for payment, ask Cheche Pay once (the buyer may be back from paying).
   useEffect(() => {
@@ -289,43 +282,14 @@ export function OrderStatusView({ reference }: { reference: string }) {
           </div>
         </Card>
 
-        {/* Each ticket as a ticket: cover, details, QR; one that was cancelled or returned has no QR. */}
-        {!design.loading && !design.look && order.tickets.some((t) => t.code && t.status === "CONFIRMED") && <TicketDesignPicker className="mx-auto w-full max-w-[420px]" />}
-        <ul className="m-0 flex list-none flex-col gap-8 p-0" aria-label="Your tickets">
-          {order.tickets.map((t, i) => (
-            <li key={`${t.code ?? "pending"}-${i}`} className="mx-auto w-full">
-              {t.code && t.status === "CONFIRMED" && design.loading ? (
-                <Skeleton className="mx-auto h-[420px] w-full max-w-[420px] rounded-md" />
-              ) : t.code && t.status === "CONFIRMED" ? (
-                <EventTicket
-                  look={design.look ?? undefined}
-                  eventName={order.event.name}
-                  eventSlug={order.event.slug}
-                  organizerName={order.organization.name}
-                  startsAt={startsAt}
-                  timeZone={order.event.timezone}
-                  venue={liveEvent?.venue ? [liveEvent.venue.name, liveEvent.venue.city].filter(Boolean).join(", ") : null}
-                  coverUrl={liveEvent?.cover ? assetUrl(liveEvent.cover.url) : null}
-                  ticketType={isFreePrice(t.price.amount) || design.look?.showPrice === false ? t.ticket_type.name : `${t.ticket_type.name} · ${formatPrice(t.price.amount, t.price.currency)}`}
-                  guest={holderName(t.holder)}
-                  code={t.code}
-                  position={order.tickets.length > 1 ? `Ticket ${i + 1} of ${order.tickets.length}` : undefined}
-                />
-              ) : (
-                <Card>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex min-w-0 flex-col">
-                      <span className="type-body truncate font-semibold text-text">{holderName(t.holder)}</span>
-                      <span className="type-body-sm text-text-soft">{t.ticket_type.name} · can&apos;t be used</span>
-                    </div>
-                    <StatusPill kind="registration" status={t.status} />
-                  </div>
-                </Card>
-              )}
-            </li>
-          ))}
-        </ul>
-        <p className="m-0 text-center type-body-sm text-text-soft">Download a ticket to show it without a connection.</p>
+        <OrderTickets
+          organization={order.organization}
+          event={order.event}
+          startsAt={startsAt}
+          venue={liveEvent?.venue ? [liveEvent.venue.name, liveEvent.venue.city].filter(Boolean).join(", ") : null}
+          coverUrl={liveEvent?.cover ? assetUrl(liveEvent.cover.url) : null}
+          tickets={order.tickets}
+        />
 
         <div className="flex flex-wrap justify-center gap-2">
           {signedIn && (

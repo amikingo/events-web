@@ -258,6 +258,7 @@ The marketplace (`/`, `/events`, `/events/<organization>/<event>`) keeps its own
 
 - The API ends the order confirmation SMS with `{ORDER_RECEIPT_URL}/{reference}?k={key}` (events-api `docs/registrations.md`).
 - Page `app/(home)/r/[reference]` (`receipt-view.tsx`, `lib/api/receipts.ts`): reads `?k=` and sends it as
-  `X-Receipt-Key` to `GET /v1/public/receipts/{reference}`. Shows the event, lines, total, payment and a masked phone;
-  never ticket codes or holder names. Needs the API with receipts deployed.
+  `X-Receipt-Key` to `GET /v1/public/receipts/{reference}`. Shows the event, lines, total, payment and a masked phone,
+  then the tickets with their QR codes (`order-tickets.tsx`, shared with the order page), so whoever has the link can
+  use them. Needs the API with receipts deployed.
 

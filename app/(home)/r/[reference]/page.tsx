@@ -13,7 +13,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pa
   const { reference } = await params;
   const { k } = await searchParams;
   return (
-    <Container className="max-w-[560px] py-10">
+    <Container className="max-w-[720px] py-10">
       <ReceiptView reference={decodeURIComponent(reference)} receiptKey={typeof k === "string" ? k : ""} />
     </Container>
   );
