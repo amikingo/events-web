@@ -253,3 +253,11 @@ The marketplace (`/`, `/events`, `/events/<organization>/<event>`) keeps its own
 - **Search** on lists: the API has no search parameter; tables run without it.
 - **Venue map pin** (`venue-pin.tsx`, `lib/api/venue-locations.ts`; events-api `docs/events.md`, needs its migration): staff place a pin on the venue form (search a place by name with OpenStreetMap's Nominatim, `lib/place-search.ts`: on demand only, one request a second, credited, switched off with an empty `NEXT_PUBLIC_PLACE_SEARCH_URL`; or click the map, use the device's location, or paste coordinates or a Google Maps address), the venue page shows it, and the public event page centres on it and links to that exact spot. Without a pin, or before the migration, the event page shows the city as before.
 - **New venue from the event form** (`venue-field.tsx`): the venue field is searchable and has *Add a new venue* (Events › create), a short section inside the form with name, city and address; *Add map pin* opens the map in a pop-up. *Add venue* saves the venue at once and chooses it; the event can't be saved while the section is open.
+
+## Receipt link in the ticket SMS
+
+- The API ends the order confirmation SMS with `{ORDER_RECEIPT_URL}/{reference}#{key}` (events-api `docs/registrations.md`).
+- Page `app/(home)/r/[reference]` (`receipt-view.tsx`, `lib/api/receipts.ts`): reads the key after `#` and sends it as
+  `X-Receipt-Key` to `GET /v1/public/receipts/{reference}`. Shows the event, lines, total, payment and a masked phone;
+  never ticket codes or holder names. Needs the API with receipts deployed.
+
