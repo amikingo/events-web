@@ -84,7 +84,7 @@ function ReceiptCard({ receipt }: { receipt: Receipt }) {
 
         <SummaryCard className="border-t border-border pt-3 [&_b]:text-right" rows={details} />
 
-        {payment?.test && <Note className="mt-0">This was a test payment. No money was taken.</Note>}
+        {/* {payment?.test && <Note className="mt-0">This was a test payment. No money was taken.</Note>} */}
         {receipt.status === "REFUND_REQUIRED" && <Note className="mt-0">Paid after the places were released. The organizer will refund you.</Note>}
         {cancelled > 0 && (
           <Note className="mt-0">
