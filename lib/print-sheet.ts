@@ -17,7 +17,7 @@ export const PAPERS = [
 ] as const;
 export type PaperChoice = (typeof PAPERS)[number]["value"];
 
-/** How a ticket looks on paper: the event's design, or the compact stub. */
+/** How a ticket looks on paper: a full design (the event's own or a ready-made one), or the compact stub. */
 export type Appearance = "artwork" | "stub";
 export type Orientation = "portrait" | "landscape";
 export type Arrangement = "one" | "many";
@@ -34,14 +34,21 @@ export interface PrintSettings {
   /** The edge of the sheet the printer can't reach. */
   marginMm: number;
   cutLines: boolean;
+  /** The compact stub in black and white only (thermal receipt printers print no colour). */
+  monochrome: boolean;
 }
 
-export type PresetId = "artwork-a4" | "pocket" | "ticket-page" | "custom";
+export type PresetId = "artwork-a4" | "pocket" | "receipt-80" | "receipt-58" | "ticket-page" | "custom";
+
+/** A thermal roll's paper width and the part a printer can print on, in mm. */
+export const RECEIPT_ROLLS = { "receipt-80": { roll: 80, printable: 72, length: 100 }, "receipt-58": { roll: 58, printable: 48, length: 90 } } as const;
 
 export const PRESETS: { value: PresetId; label: string; description: string }[] = [
-  { value: "artwork-a4", label: "Event artwork on A4", description: "The event's ticket design, as many as fit on A4, with cut lines." },
+  { value: "artwork-a4", label: "Artwork on A4", description: "The chosen design (the event's own by default), as many as fit on A4, with cut lines." },
   { value: "pocket", label: "Pocket tickets, 90 × 50 mm", description: "A compact stub with the QR beside the details, 10 to an A4 sheet." },
-  { value: "ticket-page", label: "One ticket-sized page each", description: "Each page is one ticket: for a PDF, card stock or a ticket printer." },
+  { value: "receipt-80", label: "Receipt roll, 80 mm", description: "Bus-ticket style on an 80 mm thermal roll: black and white, one ticket per cut." },
+  { value: "receipt-58", label: "Receipt roll, 58 mm", description: "The same on a narrow 58 mm thermal roll." },
+  { value: "ticket-page", label: "One ticket-sized page each", description: "Each page is one ticket in the chosen design: for a PDF, card stock or a ticket printer." },
   { value: "custom", label: "Custom", description: "Choose the look, the finished size, the paper and how they're arranged." },
 ];
 
@@ -94,6 +101,19 @@ export interface SheetLayout {
 export function layout(settings: PrintSettings, count: number): SheetLayout {
   const { ticket } = settings;
   const paper = paperSize(settings);
+  // A size being typed (empty, 0, not a number): nothing fits yet, rather than dividing by zero.
+  const usableSize = (m: Mm) => Number.isFinite(m.width) && Number.isFinite(m.height) && m.width > 0 && m.height > 0;
+  if (!usableSize(ticket) || (paper && !usableSize(paper))) {
+    return {
+      page: paper && usableSize(paper) ? paper : { width: 210, height: 297 },
+      columns: 0,
+      rows: 0,
+      perPage: 0,
+      pages: 0,
+      offset: { left: 0, top: 0 },
+      problem: usableSize(ticket) ? "Enter the paper's width and height." : "Enter the ticket's width and height.",
+    };
+  }
   if (!paper) {
     return { page: ticket, columns: 1, rows: 1, perPage: 1, pages: Math.max(1, count), offset: { left: 0, top: 0 }, problem: null };
   }
@@ -174,7 +194,12 @@ export function ticketSizeProblem(ticket: Mm): string | null {
  */
 export function presetSettings(preset: Exclude<PresetId, "custom">, picture: PictureMeasures): PrintSettings {
   const ratio = picture.height / picture.width;
-  const common = { customPaper: { width: 210, height: 297 }, marginMm: 8, cutLines: true };
+  const common = { customPaper: { width: 210, height: 297 }, marginMm: 8, cutLines: true, monochrome: false };
+  if (preset === "receipt-80" || preset === "receipt-58") {
+    // The stub, as wide as the roll prints, one per page: the printer cuts after each page.
+    const roll = RECEIPT_ROLLS[preset];
+    return { ...common, appearance: "stub", ticket: { width: roll.printable, height: roll.length }, paper: "ticket", orientation: "portrait", arrangement: "one", cutLines: false, marginMm: 0, monochrome: true };
+  }
   if (preset === "pocket") {
     return { ...common, appearance: "stub", ticket: { width: 90, height: 50 }, paper: "A4", orientation: "portrait", arrangement: "many" };
   }

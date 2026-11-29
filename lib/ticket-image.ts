@@ -766,9 +766,11 @@ export async function renderTicketImage(data: TicketImageData, design: TicketDes
  * event, the short date, the ticket type (with its price when shown), the venue and guest when shown, and the organizer.
  * The QR is always square and never cropped; the text shrinks with the stub.
  */
-export async function renderStubTicket(data: TicketImageData, size: { width: number; height: number }): Promise<DrawnTicket> {
+export async function renderStubTicket(data: TicketImageData, size: { width: number; height: number }, options: { monochrome?: boolean } = {}): Promise<DrawnTicket> {
   const s = await stage({ ...data, coverUrl: null, photo: null }, size);
   const { ctx, colors } = s;
+  // Black and white (thermal receipt printers): the accent becomes ink and the colour stripe is left out.
+  if (options.monochrome) colors.accent = colors.ink;
   const W = size.width;
   const H = size.height;
   const tall = H > W * 1.15;
@@ -777,8 +779,10 @@ export async function renderStubTicket(data: TicketImageData, size: { width: num
   ctx.fillStyle = colors.paper;
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = colors.accent;
-  if (tall) ctx.fillRect(0, 0, W, Math.max(6, pad * 0.45));
-  else ctx.fillRect(0, 0, Math.max(6, pad * 0.45), H);
+  if (!options.monochrome) {
+    if (tall) ctx.fillRect(0, 0, W, Math.max(6, pad * 0.45));
+    else ctx.fillRect(0, 0, Math.max(6, pad * 0.45), H);
+  }
 
   // The QR block: the QR, its white plate (18 px each side) and the code under it (36 px gap plus the code).
   const codePx = Math.max(14, short * 0.075);

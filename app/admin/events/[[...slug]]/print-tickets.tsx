@@ -4,7 +4,6 @@ import { ArrowLeft, Printer } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { useTicketDesign } from "@/components/checkout/ticket-design";
 import { AlertCard } from "@/components/ui/alert-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -24,6 +23,7 @@ import { formatPrice, isFreePrice } from "@/lib/price";
 import {
   PAPERS,
   PRESETS,
+  RECEIPT_ROLLS,
   STUB_PX_PER_MM,
   fitInside,
   layout,
@@ -33,8 +33,8 @@ import {
   ticketSizeProblem,
 } from "@/lib/print-sheet";
 import type { Appearance, PaperChoice, PictureMeasures, PlacedTicket, PresetId, PrintSettings } from "@/lib/print-sheet";
-import { renderStubTicket, renderTicketPicture } from "@/lib/ticket-image";
-import type { DrawnTicket, TicketImageData } from "@/lib/ticket-image";
+import { TICKET_DESIGNS, renderStubTicket, renderTicketPicture } from "@/lib/ticket-image";
+import type { DrawnTicket, StandardDesign, TicketDesign, TicketImageData } from "@/lib/ticket-image";
 import type { TicketLook } from "@/lib/ticket-look";
 
 /** One ticket to put on paper: always its own issued code, and the price stored on it (a batch's face value). */
@@ -71,6 +71,9 @@ interface PrintTicketsProps {
   extra?: ReactNode;
 }
 
+/** The design picker's value for the compact stub (not `stub`, which is a ready-made design). */
+const COMPACT = "compact";
+
 /** Tickets drawn and printed in one go at most: a bigger batch prints in parts, so the browser keeps up. */
 const PART_SIZE = 100;
 /** Pixels in a millimetre on screen (96 dpi), for the preview. */
@@ -88,8 +91,10 @@ const numberOr = (value: string, fallback: number) => {
  * and price. Printing only reads: it never takes a place.
  */
 export function PrintTickets({ title, subtitle, event, tickets, look, onBack, backLabel, notice, extra }: PrintTicketsProps) {
-  const switched = useTicketDesign();
-  const design = look?.design ?? switched;
+  // The design for this print run only: the event's saved design, or any ready-made one (the compact stub is the
+  // other look, in `settings.appearance`). It starts at the event's design, or Poster without one, in every browser.
+  const [artworkChoice, setArtworkChoice] = useState<"event" | StandardDesign>(look ? "event" : "poster");
+  const design: TicketDesign = artworkChoice === "event" ? (look?.design ?? "poster") : artworkChoice;
   // The price on the tickets: the event's ticket design decides first (hidden there means hidden here); staff may
   // still leave it off for this print.
   const designShowsPrice = look?.showPrice !== false;
@@ -116,10 +121,11 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
         color: look?.color,
         logo: look?.logo,
         note: look?.note,
-        artwork: look?.artwork,
+        // The organizer's own artwork belongs to the event's design only; the ready-made ones draw their own.
+        artwork: design === "custom" ? look?.artwork : null,
         photo: look?.background,
       }),
-    [event.name, event.organizerName, event.venue, event.coverUrl, when, whenShort, look, designShowsPrice, showPrice],
+    [event.name, event.organizerName, event.venue, event.coverUrl, when, whenShort, look, designShowsPrice, showPrice, design],
   );
 
   const draw = useMemo(
@@ -127,7 +133,11 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
       async (ticket: PrintableTicket, settings: PrintSettings): Promise<DrawnTicket> => {
         const data = await dataFor(ticket);
         if (settings.appearance === "stub") {
-          return renderStubTicket(data, { width: Math.round(settings.ticket.width * STUB_PX_PER_MM), height: Math.round(settings.ticket.height * STUB_PX_PER_MM) });
+          return renderStubTicket(
+            data,
+            { width: Math.round(settings.ticket.width * STUB_PX_PER_MM), height: Math.round(settings.ticket.height * STUB_PX_PER_MM) },
+            { monochrome: settings.monochrome },
+          );
         }
         return renderTicketPicture(data, design);
       },
@@ -161,6 +171,11 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
       const next = presetSettings(preset, artwork);
       setSettings(next);
       setSizeText(textOf(next));
+    } else if (settings?.appearance === "artwork") {
+      // Another design in Custom: keep the chosen width; the height follows the new design's proportions.
+      const height = Math.round(((settings.ticket.width * artwork.height) / artwork.width) * 10) / 10;
+      setSettings({ ...settings, ticket: { width: settings.ticket.width, height } });
+      setSizeText((t) => ({ ...t, height: String(height) }));
     }
   }
 
@@ -176,6 +191,27 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
     setPreset("custom");
     setSettings((s) => (s ? { ...s, ...patch } : s));
   }
+
+  /**
+   * The design picker: the event's design, a ready-made one, or the compact stub. The compact stub's value is
+   * `compact`: `stub` is one of the ready-made designs.
+   */
+  function chooseDesign(value: string) {
+    if (value === COMPACT) {
+      if (settings?.appearance !== "stub") changeAppearance("stub");
+      return;
+    }
+    setArtworkChoice(value as "event" | StandardDesign);
+    // From the stub back to a design: keep the width; the height follows once the design is measured.
+    if (settings?.appearance === "stub") changeAppearance("artwork");
+  }
+
+  const savedLabel = look ? (look.design === "custom" ? "own artwork" : (TICKET_DESIGNS.find((d) => d.value === look.design)?.label ?? "Poster")) : null;
+  const designOptions = [
+    ...(look ? [{ value: "event", label: `This event's design (${savedLabel})` }] : []),
+    ...TICKET_DESIGNS.map((d) => ({ value: d.value, label: `Ready-made: ${d.label}` })),
+    { value: COMPACT, label: "Compact stub" },
+  ];
 
   /** The look changes: keep the width, and give the artwork its own proportions back. */
   function changeAppearance(next: Appearance) {
@@ -225,7 +261,8 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
   const current = preview?.key === previewKey ? preview.drawn : null;
   const measures: PictureMeasures | null = current?.[0] ?? null;
   const check = settings && measures ? legibility(settings, measures) : null;
-  const blocking = [sizeProblem, paperProblem, sheet?.problem ?? null, ...(check?.blocking ?? [])].filter((m): m is string => Boolean(m));
+  // One message per problem: a size being typed is said once (not again as "doesn't fit").
+  const blocking = [sizeProblem ?? paperProblem ?? sheet?.problem ?? null, ...(check?.blocking ?? [])].filter((m): m is string => Boolean(m));
 
   // Printing, part by part.
   const [printing, setPrinting] = useState<{ part: number; done: number; total: number } | null>(null);
@@ -283,6 +320,13 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                   <SelectCard key={p.value} title={p.label} subtitle={p.description} selected={preset === p.value} onClick={() => choosePreset(p.value)} />
                 ))}
               </div>
+              {(preset === "receipt-80" || preset === "receipt-58") && (
+                <Note>
+                  In the print dialog, choose the thermal printer, set its paper to the {RECEIPT_ROLLS[preset].roll} mm roll (or a custom size of{" "}
+                  {RECEIPT_ROLLS[preset].printable} × {RECEIPT_ROLLS[preset].length} mm), and turn on cutting after each page in the printer&apos;s options. Try
+                  one ticket first.
+                </Note>
+              )}
             </section>
 
             {ready && (
@@ -290,17 +334,12 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                 <h2 className="type-h3 m-0 px-1 text-text">Settings</h2>
                 <Card>
                   <div className="flex flex-col gap-4">
-                    <Field label="Look">
-                      <SegmentedControl
-                        block
-                        aria-label="Look"
-                        value={settings.appearance}
-                        onValueChange={(v) => changeAppearance(v as Appearance)}
-                        options={[
-                          { value: "artwork", label: "Event artwork" },
-                          { value: "stub", label: "Compact stub" },
-                        ]}
-                      />
+                    <Field
+                      label="Design"
+                      htmlFor="pt-design"
+                      hint="For this print only. Buyers' tickets keep the event's design. The event's colour, logo and note are used where the design has room for them."
+                    >
+                      <Select id="pt-design" value={settings.appearance === "stub" ? COMPACT : artworkChoice} onValueChange={chooseDesign} options={designOptions} />
                     </Field>
                     {priced && (
                       <Field
@@ -356,6 +395,9 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                       />
                     </Field>
                     {settings.paper === "ticket" && <p className="type-body-sm m-0 text-text-soft">Each page is exactly one ticket: for a PDF, pre-cut card or roll stock your printer supports.</p>}
+                    {settings.appearance === "stub" && (
+                      <Switch checked={settings.monochrome} onCheckedChange={(v) => change({ monochrome: v })} label="Black and white (for thermal receipt printers)" />
+                    )}
                     {settings.paper === "custom" && (
                       <div className="grid grid-cols-2 gap-3">
                         <Field label="Paper width" htmlFor="pt-pw">
@@ -549,7 +591,9 @@ function PagePreview({ settings, drawn }: { settings: PrintSettings; drawn: (Dra
   }, []);
   const sheet = layout(settings, drawn?.length ?? 1);
   const pagePx = { width: sheet.page.width * PX_PER_MM, height: sheet.page.height * PX_PER_MM };
-  const scale = room ? Math.min(1, room / pagePx.width, 520 / pagePx.height) : 0;
+  // Nothing to draw while the size is being typed or doesn't fit: the reason shows below the preview.
+  const drawable = sheet.perPage > 0 && sheet.perPage <= 500 && !ticketSizeProblem(settings.ticket);
+  const scale = room && drawable ? Math.min(1, room / pagePx.width, 520 / pagePx.height) : 0;
   const t = settings.ticket;
   const lines = settings.cutLines && settings.paper !== "ticket";
 
@@ -583,6 +627,7 @@ function PagePreview({ settings, drawn }: { settings: PrintSettings; drawn: (Dra
         </div>
       )}
       {scale > 0 && <p className="type-body-sm m-0 text-text-faint">First page, shown at {Math.round(scale * 100)}% of actual size.</p>}
+      {!drawable && <p className="type-body-sm m-0 text-text-faint">The preview appears once the ticket size fits the paper.</p>}
     </div>
   );
 }
