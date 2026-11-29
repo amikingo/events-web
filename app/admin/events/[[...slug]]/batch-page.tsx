@@ -66,7 +66,7 @@ export function BatchPage({ event, batchId, onBack }: { event: StaffEvent; batch
         <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="type-h1 m-0 text-text">Batch {batch.number}</h1>
           <p className="type-body m-0 text-text-soft">
-            {batch.ticket_type.name} · {formatPrice(batch.price.amount, batch.price.currency)} each · printed {formatMomentShort(batch.issued_at, event.timezone)}
+            {batch.ticket_type.name} · {formatPrice(batch.price.amount, batch.price.currency)} each · created {formatMomentShort(batch.issued_at, event.timezone)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

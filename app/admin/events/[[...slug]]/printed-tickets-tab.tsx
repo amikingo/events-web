@@ -62,7 +62,8 @@ export function PrintedTicketsTab({ event, canCreate }: { event: StaffEvent; can
     { key: "issued", header: "Issued", numeric: true, filterValue: (b) => String(b.counts.issued), accessor: (b) => formatNumber(b.counts.issued) },
     { key: "returned", header: "Returned", numeric: true, filterValue: (b) => String(b.counts.returned), accessor: (b) => formatNumber(b.counts.returned) },
     { key: "scanned", header: "Scanned", numeric: true, filterValue: (b) => String(b.counts.scanned), accessor: (b) => formatNumber(b.counts.scanned) },
-    { key: "issuedAt", header: "Printed", filterValue: (b) => b.issued_at, accessor: (b) => formatMomentShort(b.issued_at, event.timezone) },
+    // When the batch was made (its places set aside), not when paper came out: printing isn't recorded.
+    { key: "issuedAt", header: "Created", filterValue: (b) => b.issued_at, accessor: (b) => formatMomentShort(b.issued_at, event.timezone) },
   ];
 
   if (list.isError) {
