@@ -128,6 +128,9 @@ export interface TicketImageData {
   note?: string | null;
   /** The organizer's own picture, for the custom design. */
   artwork?: TicketArtwork | null;
+  /** Paper formats (wristband): the ticket type's name alone, and its price when shown (null when hidden or free). */
+  typeName?: string;
+  priceLabel?: string | null;
 }
 
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -365,7 +368,12 @@ async function stage(data: TicketImageData, size: { width: number; height: numbe
     ctx.drawImage(logo, left + 16, y + 12, w, h);
   };
 
-  return { canvas, ctx, colors, chosen, mix, token, family, wrap, text, picture, own, shade, pill, tear, scan, centred, mark, qrSide: () => qrSide };
+  /** A QR drawn by a layout of its own (not `scan`), so the print screen still learns its size. */
+  const noteQr = (side: number) => {
+    qrSide = Math.max(qrSide, side);
+  };
+
+  return { canvas, ctx, colors, chosen, mix, token, family, wrap, text, picture, own, shade, pill, tear, scan, centred, mark, qrSide: () => qrSide, qrImage: qr, noteQr, font };
 }
 
 /** The canvas and drawing helpers a design is given. */
@@ -828,3 +836,138 @@ export async function renderStubTicket(data: TicketImageData, size: { width: num
   s.text(data.organizerName, textX, Math.min(H - pad, y + smallPx * 0.6), { width: textW, px: smallPx, weight: 500, color: colors.ink, alpha: 0.5 });
   return { blob: await toPng(s.canvas), width: W, height: H, qrSide: s.qrSide() };
 }
+
+/**
+ * A wristband (printed tickets): the whole band at `size` pixels, with everything inside the printable area
+ * (`area.left` to `area.left + area.width`, the part a fastened band leaves visible). Left to right: the ticket type in
+ * large letters (its price under it when shown), the QR on its white square, and the readable code. Nothing is
+ * printed outside the area, so the closure and the tail stay blank. The QR is always square and never cropped.
+ */
+export async function renderWristbandTicket(
+  data: TicketImageData,
+  size: { width: number; height: number },
+  area: { left: number; width: number },
+  options: { monochrome?: boolean } = {},
+): Promise<DrawnTicket> {
+  const s = await stage({ ...data, coverUrl: null, photo: null, logo: null }, size);
+  const { ctx, colors } = s;
+  if (options.monochrome) colors.accent = colors.ink;
+  const H = size.height;
+  const left = Math.max(0, area.left);
+  const right = Math.min(size.width, area.left + area.width);
+  const room = Math.max(1, right - left);
+  ctx.clearRect(0, 0, size.width, H);
+  ctx.fillStyle = colors.paper;
+  ctx.fillRect(left, 0, room, H);
+
+  // On a band the QR's height is what limits it. It has no extra white square: a printer doesn't print white, and the
+  // QR already carries its own white quiet zone (two modules), so the QR gets the band's full height less a small edge
+  // the printer can't reach: about 22 mm on a common 25 mm band.
+  const pad = H * 0.06;
+  const gap = H * 0.22;
+  const type = data.typeName ?? data.ticketType;
+  const spaced = data.code.split("").join(" ");
+  const mono = (px: number) => `700 ${px}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  // The QR fills the band's height and the code stays at its size; the ticket type gets all the room left.
+  const side = H - pad * 2;
+  const codePx = H * 0.2;
+  ctx.font = mono(codePx);
+  const codeW = ctx.measureText(spaced).width;
+  const typeRoom = Math.max(1, room - pad * 2 - gap * 2 - side - codeW);
+  // Large letters, smaller until the whole name fits (down to about half); only then is it shortened.
+  let typePx = H * 0.42;
+  s.font(800, typePx);
+  while (ctx.measureText(type).width > typeRoom && typePx > H * 0.2) {
+    typePx -= 1;
+    s.font(800, typePx);
+  }
+  const label = ctx.measureText(type).width <= typeRoom ? type : (wrap(ctx, type, typeRoom, 1)[0] ?? "");
+  const labelW = ctx.measureText(label).width;
+  const smallPx = Math.min(H * 0.15, Math.max(H * 0.11, typePx * 0.4));
+  s.font(600, smallPx);
+  const priceW = data.priceLabel ? Math.min(typeRoom, ctx.measureText(data.priceLabel).width) : 0;
+  const typeW = Math.max(labelW, priceW);
+  const total = typeW + gap + side + gap + codeW;
+  let x = left + Math.max(pad, (room - total) / 2);
+  const mid = H / 2;
+
+  // The ticket type, in the design's colour (ink in black and white), with the price under it when shown.
+  s.font(800, typePx);
+  ctx.fillStyle = colors.accent;
+  ctx.textBaseline = "middle";
+  const typeY = data.priceLabel ? mid - smallPx * 0.6 : mid;
+  ctx.fillText(label, x, typeY);
+  if (data.priceLabel) {
+    s.font(600, smallPx);
+    ctx.fillStyle = colors.ink;
+    ctx.fillText(wrap(ctx, data.priceLabel, typeRoom, 1)[0] ?? "", x, typeY + typePx * 0.55 + smallPx * 0.4);
+  }
+  x += typeW + gap;
+
+  // The QR, with its own white quiet zone.
+  if (s.qrImage) ctx.drawImage(s.qrImage, x, pad, side, side);
+  s.noteQr(side);
+  x += side + gap;
+
+  // The readable code, beside the QR.
+  ctx.font = mono(codePx);
+  ctx.fillStyle = colors.ink;
+  ctx.fillText(spaced, x, mid);
+  ctx.textBaseline = "alphabetic";
+  return { blob: await toPng(s.canvas), width: size.width, height: H, qrSide: s.qrSide() };
+}
+
+/**
+ * A badge insert for a lanyard holder, drawn at exactly `size` pixels: a header in the design's colour with the event
+ * and its date, the ticket type (with its price when shown), the attendee's name when there is one and the event shows
+ * it, and the QR with its code. Tall inserts stack everything; wide ones put the QR on the right.
+ */
+export async function renderBadgeTicket(data: TicketImageData, size: { width: number; height: number }, options: { monochrome?: boolean } = {}): Promise<DrawnTicket> {
+  const s = await stage({ ...data, coverUrl: null, photo: null }, size);
+  const { ctx, colors } = s;
+  if (options.monochrome) colors.accent = colors.ink;
+  const W = size.width;
+  const H = size.height;
+  const tall = H >= W;
+  const short = Math.min(W, H);
+  const pad = short * 0.07;
+  ctx.fillStyle = colors.paper;
+  ctx.fillRect(0, 0, W, H);
+
+  // The header: event name and date on the design's colour.
+  const headH = H * (tall ? 0.2 : 0.26);
+  ctx.fillStyle = colors.accent;
+  ctx.fillRect(0, 0, W, headH);
+  const namePx = short * (tall ? 0.085 : 0.1);
+  const datePx = short * 0.05;
+  let hy = pad + namePx;
+  hy = s.text(data.eventName, pad, hy, { width: W - pad * 2, max: 2, px: namePx, weight: 700, color: colors.paper, gap: namePx * 0.15 });
+  s.text(data.whenShort, pad, Math.min(headH - pad * 0.5, hy + datePx * 0.2), { width: W - pad * 2, px: datePx, weight: 500, color: colors.paper, alpha: 0.85 });
+
+  const pillPx = short * 0.06;
+  const guestPx = short * (tall ? 0.1 : 0.11);
+  const codePx = short * 0.06;
+  if (tall) {
+    let y = headH + pad;
+    s.pill(pad, y, pillPx, W - pad * 2);
+    y += pillPx * 2 + pad * 0.8;
+    if (data.guest) y = s.text(data.guest, pad, y + guestPx, { width: W - pad * 2, max: 2, px: guestPx, weight: 700, color: colors.ink, gap: guestPx * 0.15 });
+    // The QR in the space left, centred, with its code under it.
+    const bottom = H - pad - (data.venue ? datePx * 1.6 : 0);
+    const side = Math.max(1, Math.min(W - pad * 2 - 36, bottom - y - pad - 36 - codePx - 36));
+    s.scan(W / 2, y + pad * 0.5 + 18, side, colors.ink, codePx);
+    if (data.venue) s.text(data.venue, pad, H - pad, { width: W - pad * 2, px: datePx, weight: 500, color: colors.ink, alpha: 0.6 });
+  } else {
+    const side = Math.max(1, Math.min(W * 0.4, H - headH - pad * 2 - 36 - codePx - 36));
+    const qrLeft = W - pad - side - 18;
+    s.scan(qrLeft + side / 2, headH + pad + 18, side, colors.ink, codePx);
+    const textW = qrLeft - pad * 2 - 18;
+    let y = headH + pad;
+    s.pill(pad, y, pillPx, textW);
+    y += pillPx * 2 + pad * 0.8;
+    if (data.guest) y = s.text(data.guest, pad, y + guestPx, { width: textW, max: 2, px: guestPx, weight: 700, color: colors.ink, gap: guestPx * 0.15 });
+    if (data.venue) s.text(data.venue, pad, H - pad, { width: textW, px: datePx, weight: 500, color: colors.ink, alpha: 0.6 });
+  }
+  return { blob: await toPng(s.canvas), width: W, height: H, qrSide: s.qrSide() };
+}
+

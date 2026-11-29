@@ -31,9 +31,12 @@ import {
   presetSettings,
   printSheet,
   ticketSizeProblem,
+  bandProblem,
+  cellPosition,
+  ticketBox,
 } from "@/lib/print-sheet";
 import type { Appearance, PaperChoice, PictureMeasures, PlacedTicket, PresetId, PrintSettings } from "@/lib/print-sheet";
-import { TICKET_DESIGNS, renderStubTicket, renderTicketPicture } from "@/lib/ticket-image";
+import { TICKET_DESIGNS, renderBadgeTicket, renderStubTicket, renderTicketPicture, renderWristbandTicket } from "@/lib/ticket-image";
 import type { DrawnTicket, StandardDesign, TicketDesign, TicketImageData } from "@/lib/ticket-image";
 import type { TicketLook } from "@/lib/ticket-look";
 
@@ -71,11 +74,37 @@ interface PrintTicketsProps {
   extra?: ReactNode;
 }
 
+/** What the two size boxes are called for each look. */
+const sizeLabels: Record<Appearance, { width: string; height: string; widthHint: string; heightHint: string }> = {
+  artwork: { width: "Ticket width", height: "Ticket height", widthHint: "After cutting.", heightHint: "Follows the artwork." },
+  stub: { width: "Ticket width", height: "Ticket height", widthHint: "After cutting.", heightHint: "After cutting." },
+  wristband: { width: "Band length", height: "Band width", widthHint: "The whole band, end to end.", heightHint: "The band's height." },
+  badge: { width: "Insert width", height: "Insert height", widthHint: "Measure the badge holder's window.", heightHint: "Measure the badge holder's window." },
+};
+
 /** The design picker's value for the compact stub (not `stub`, which is a ready-made design). */
 const COMPACT = "compact";
 
-/** Tickets drawn and printed in one go at most: a bigger batch prints in parts, so the browser keeps up. */
-const PART_SIZE = 100;
+/**
+ * A design picture printed smaller than it's drawn is scaled down to about 300 dpi of its finished size before it
+ * goes into the print job: the same look and QR at the same physical size, in a lighter file, so a whole batch (up to
+ * 500) fits in one print job.
+ */
+async function atPrintResolution(drawn: DrawnTicket, settings: PrintSettings): Promise<DrawnTicket> {
+  if (settings.appearance !== "artwork") return drawn;
+  const fit = fitInside(drawn, settings.ticket);
+  const width = Math.ceil(fit.width * STUB_PX_PER_MM);
+  if (width >= drawn.width * 0.9) return drawn;
+  const height = Math.ceil(fit.height * STUB_PX_PER_MM);
+  const bitmap = await createImageBitmap(drawn.blob, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't draw the ticket"))), "image/png"));
+  return { blob, width, height, qrSide: (drawn.qrSide * width) / drawn.width };
+}
 /** Pixels in a millimetre on screen (96 dpi), for the preview. */
 const PX_PER_MM = 96 / 25.4;
 
@@ -114,6 +143,9 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
         venue: look && !look.showVenue ? null : event.venue,
         guest: look && !look.showGuest ? null : ticket.guest,
         ticketType: isFreePrice(ticket.price.amount) || !designShowsPrice || !showPrice ? ticket.ticketTypeName : `${ticket.ticketTypeName} · ${formatPrice(ticket.price.amount, ticket.price.currency)}`,
+        // The wristband shows the type in large letters and the price apart, under the same rules.
+        typeName: ticket.ticketTypeName,
+        priceLabel: isFreePrice(ticket.price.amount) || !designShowsPrice || !showPrice ? null : formatPrice(ticket.price.amount, ticket.price.currency),
         code: ticket.code,
         coverUrl: look?.background ?? event.coverUrl,
         // Large, with a quiet margin, black on white: what the gate scanners read best.
@@ -132,12 +164,12 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
     () =>
       async (ticket: PrintableTicket, settings: PrintSettings): Promise<DrawnTicket> => {
         const data = await dataFor(ticket);
-        if (settings.appearance === "stub") {
-          return renderStubTicket(
-            data,
-            { width: Math.round(settings.ticket.width * STUB_PX_PER_MM), height: Math.round(settings.ticket.height * STUB_PX_PER_MM) },
-            { monochrome: settings.monochrome },
-          );
+        const px = { width: Math.round(settings.ticket.width * STUB_PX_PER_MM), height: Math.round(settings.ticket.height * STUB_PX_PER_MM) };
+        if (settings.appearance === "stub") return renderStubTicket(data, px, { monochrome: settings.monochrome });
+        if (settings.appearance === "badge") return renderBadgeTicket(data, px, { monochrome: settings.monochrome });
+        if (settings.appearance === "wristband") {
+          const area = { left: settings.band.offsetMm * STUB_PX_PER_MM, width: settings.band.lengthMm * STUB_PX_PER_MM };
+          return renderWristbandTicket(data, px, area, { monochrome: settings.monochrome });
         }
         return renderTicketPicture(data, design);
       },
@@ -161,7 +193,19 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
   const [preset, setPreset] = useState<PresetId>("artwork-a4");
   const [settings, setSettings] = useState<PrintSettings | null>(null);
   // Custom's text boxes, so a half-typed number doesn't jump around.
-  const [sizeText, setSizeText] = useState({ width: "", height: "", paperWidth: "", paperHeight: "", margin: "" });
+  const [sizeText, setSizeText] = useState({
+    width: "",
+    height: "",
+    paperWidth: "",
+    paperHeight: "",
+    margin: "",
+    bandOffset: "",
+    bandLength: "",
+    tplLeft: "",
+    tplTop: "",
+    tplGapX: "",
+    tplGapY: "",
+  });
   // A preset follows the design's measures (also when they arrive or change); Custom keeps what staff typed. Adjusted
   // while rendering, when the measures change (choosing a preset sets its own settings).
   const [measuredFor, setMeasuredFor] = useState<PictureMeasures | null>(null);
@@ -197,13 +241,18 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
    * `compact`: `stub` is one of the ready-made designs.
    */
   function chooseDesign(value: string) {
+    // Wristbands and badges have their own sizes: choosing one starts from its preset.
+    if (value === "wristband" || value === "badge") return choosePreset(value);
+    const fromBand = settings?.appearance === "wristband" || settings?.appearance === "badge";
     if (value === COMPACT) {
-      if (settings?.appearance !== "stub") changeAppearance("stub");
+      if (fromBand) choosePreset("pocket");
+      else if (settings?.appearance !== "stub") changeAppearance("stub");
       return;
     }
     setArtworkChoice(value as "event" | StandardDesign);
-    // From the stub back to a design: keep the width; the height follows once the design is measured.
-    if (settings?.appearance === "stub") changeAppearance("artwork");
+    // From a band or badge to a design: the artwork preset; from the stub: keep the width, the height follows.
+    if (fromBand) choosePreset("artwork-a4");
+    else if (settings?.appearance === "stub") changeAppearance("artwork");
   }
 
   const savedLabel = look ? (look.design === "custom" ? "own artwork" : (TICKET_DESIGNS.find((d) => d.value === look.design)?.label ?? "Poster")) : null;
@@ -211,6 +260,8 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
     ...(look ? [{ value: "event", label: `This event's design (${savedLabel})` }] : []),
     ...TICKET_DESIGNS.map((d) => ({ value: d.value, label: `Ready-made: ${d.label}` })),
     { value: COMPACT, label: "Compact stub" },
+    { value: "wristband", label: "Wristband" },
+    { value: "badge", label: "Badge / lanyard" },
   ];
 
   /** The look changes: keep the width, and give the artwork its own proportions back. */
@@ -226,7 +277,6 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
   const from = Math.min(Math.max(1, Math.floor(numberOr(range.from, 1))), Math.max(1, tickets.length));
   const to = Math.min(Math.max(from, Math.floor(numberOr(range.to, tickets.length))), tickets.length);
   const chosen = tickets.slice(from - 1, to);
-  const parts = Math.max(1, Math.ceil(chosen.length / PART_SIZE));
 
   const sheet = settings ? layout(settings, chosen.length) : null;
   const sizeProblem = settings ? ticketSizeProblem(settings.ticket) : null;
@@ -262,20 +312,19 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
   const measures: PictureMeasures | null = current?.[0] ?? null;
   const check = settings && measures ? legibility(settings, measures) : null;
   // One message per problem: a size being typed is said once (not again as "doesn't fit").
-  const blocking = [sizeProblem ?? paperProblem ?? sheet?.problem ?? null, ...(check?.blocking ?? [])].filter((m): m is string => Boolean(m));
+  const blocking = [sizeProblem ?? paperProblem ?? sheet?.problem ?? null, settings ? bandProblem(settings) : null, ...(check?.blocking ?? [])].filter((m): m is string => Boolean(m));
 
-  // Printing, part by part.
-  const [printing, setPrinting] = useState<{ part: number; done: number; total: number } | null>(null);
-  async function print(part: number) {
+  // Printing: every chosen ticket in one print job (the whole batch by default).
+  const [printing, setPrinting] = useState<{ done: number; total: number } | null>(null);
+  async function print() {
     if (!settings || !check || blocking.length > 0) return;
-    const slice = chosen.slice(part * PART_SIZE, (part + 1) * PART_SIZE);
     const placed: PlacedTicket[] = [];
-    setPrinting({ part, done: 0, total: slice.length });
+    setPrinting({ done: 0, total: chosen.length });
     try {
-      for (const ticket of slice) {
-        const d = await draw(ticket, settings);
+      for (const ticket of chosen) {
+        const d = await atPrintResolution(await draw(ticket, settings), settings);
         placed.push({ url: URL.createObjectURL(d.blob), width: d.width, height: d.height });
-        setPrinting({ part, done: placed.length, total: slice.length });
+        setPrinting({ done: placed.length, total: chosen.length });
       }
       await printSheet(settings, placed);
     } catch (error) {
@@ -327,6 +376,19 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                   one ticket first.
                 </Note>
               )}
+              {settings?.appearance === "wristband" && (
+                <Note>
+                  Measure your band: its length and width, and where the part that stays visible after fastening starts and ends. The QR needs a light
+                  background: on dark bands its white square keeps it readable only where the printer can print white. Before printing the whole batch,
+                  print one band, fasten it and scan it at the gate.
+                </Note>
+              )}
+              {settings?.appearance === "badge" && (
+                <Note>
+                  Measure the badge holder&apos;s window and enter it as the insert size. The guest&apos;s name appears only when the ticket has one and the
+                  event&apos;s ticket design shows names.
+                </Note>
+              )}
             </section>
 
             {ready && (
@@ -339,7 +401,12 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                       htmlFor="pt-design"
                       hint="For this print only. Buyers' tickets keep the event's design. The event's colour, logo and note are used where the design has room for them."
                     >
-                      <Select id="pt-design" value={settings.appearance === "stub" ? COMPACT : artworkChoice} onValueChange={chooseDesign} options={designOptions} />
+                      <Select
+                        id="pt-design"
+                        value={settings.appearance === "stub" ? COMPACT : settings.appearance === "artwork" ? artworkChoice : settings.appearance}
+                        onValueChange={chooseDesign}
+                        options={designOptions}
+                      />
                     </Field>
                     {priced && (
                       <Field
@@ -354,7 +421,7 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                       </Field>
                     )}
                     <div className="grid grid-cols-2 gap-3">
-                      <Field label="Ticket width" htmlFor="pt-width" hint="After cutting.">
+                      <Field label={sizeLabels[settings.appearance].width} htmlFor="pt-width" hint={sizeLabels[settings.appearance].widthHint}>
                         <InputGroup
                           id="pt-width"
                           inputMode="decimal"
@@ -370,7 +437,7 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                           }}
                         />
                       </Field>
-                      <Field label="Ticket height" htmlFor="pt-height" hint={settings.appearance === "artwork" ? "Follows the artwork." : "After cutting."}>
+                      <Field label={sizeLabels[settings.appearance].height} htmlFor="pt-height" hint={sizeLabels[settings.appearance].heightHint}>
                         <InputGroup
                           id="pt-height"
                           inputMode="decimal"
@@ -395,7 +462,37 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                       />
                     </Field>
                     {settings.paper === "ticket" && <p className="type-body-sm m-0 text-text-soft">Each page is exactly one ticket: for a PDF, pre-cut card or roll stock your printer supports.</p>}
-                    {settings.appearance === "stub" && (
+                    {settings.appearance === "wristband" && (
+                      <div className="grid grid-cols-2 gap-3">
+                        <Field label="Printable area starts" htmlFor="pt-band-offset" hint="From the band's left end, clear of the closure.">
+                          <InputGroup
+                            id="pt-band-offset"
+                            inputMode="decimal"
+                            value={sizeText.bandOffset}
+                            suffix={<InputAddon variant="suffix">mm</InputAddon>}
+                            onChange={(e) => {
+                              const text = e.target.value.replace(/[^\d.,]/g, "");
+                              setSizeText((t) => ({ ...t, bandOffset: text }));
+                              change({ band: { ...settings.band, offsetMm: numberOr(text, 0) } });
+                            }}
+                          />
+                        </Field>
+                        <Field label="Printable area length" htmlFor="pt-band-length" hint="The part left visible once fastened.">
+                          <InputGroup
+                            id="pt-band-length"
+                            inputMode="decimal"
+                            value={sizeText.bandLength}
+                            suffix={<InputAddon variant="suffix">mm</InputAddon>}
+                            onChange={(e) => {
+                              const text = e.target.value.replace(/[^\d.,]/g, "");
+                              setSizeText((t) => ({ ...t, bandLength: text }));
+                              change({ band: { ...settings.band, lengthMm: numberOr(text, 0) } });
+                            }}
+                          />
+                        </Field>
+                      </div>
+                    )}
+                    {settings.appearance !== "artwork" && (
                       <Switch checked={settings.monochrome} onCheckedChange={(v) => change({ monochrome: v })} label="Black and white (for thermal receipt printers)" />
                     )}
                     {settings.paper === "custom" && (
@@ -428,6 +525,9 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                         </Field>
                       </div>
                     )}
+                    <Field label="Turn" hint="For printers that feed a band or ticket lengthwise: each page or ticket turns a quarter, at the same size.">
+                      <Switch checked={settings.rotate} onCheckedChange={(v) => change({ rotate: v })} label="Turn each ticket 90°" />
+                    </Field>
                     {settings.paper !== "ticket" && (
                       <>
                         <Field label="Orientation">
@@ -454,22 +554,77 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                             ]}
                           />
                         </Field>
-                        <div className="grid grid-cols-2 items-end gap-3">
-                          <Field label="Margin" htmlFor="pt-margin" hint="Where the printer can't reach.">
-                            <InputGroup
+                        <Field label="Position on the sheet" hint={settings.placement === "template" ? "Copy these from the sheet's packaging or template." : undefined}>
+                          <SegmentedControl
+                            block
+                            aria-label="Position on the sheet"
+                            value={settings.placement}
+                            onValueChange={(v) => change({ placement: v as PrintSettings["placement"] })}
+                            options={[
+                              { value: "centre", label: "Centred" },
+                              { value: "template", label: "Match a sheet template" },
+                            ]}
+                          />
+                        </Field>
+                        {settings.placement === "template" ? (
+                          <div className="grid grid-cols-2 gap-3">
+                            <MmField
+                              id="pt-tpl-left"
+                              label="First ticket from left"
+                              hint="Paper edge to its left side."
+                              value={sizeText.tplLeft}
+                              onText={(text) => {
+                                setSizeText((t) => ({ ...t, tplLeft: text }));
+                                change({ template: { ...settings.template, leftMm: numberOr(text, -1) } });
+                              }}
+                            />
+                            <MmField
+                              id="pt-tpl-top"
+                              label="First ticket from top"
+                              hint="Paper edge to its top side."
+                              value={sizeText.tplTop}
+                              onText={(text) => {
+                                setSizeText((t) => ({ ...t, tplTop: text }));
+                                change({ template: { ...settings.template, topMm: numberOr(text, -1) } });
+                              }}
+                            />
+                            <MmField
+                              id="pt-tpl-gapx"
+                              label="Gap across"
+                              hint="Between two tickets side by side."
+                              value={sizeText.tplGapX}
+                              onText={(text) => {
+                                setSizeText((t) => ({ ...t, tplGapX: text }));
+                                change({ template: { ...settings.template, gapXMm: numberOr(text, -1) } });
+                              }}
+                            />
+                            <MmField
+                              id="pt-tpl-gapy"
+                              label="Gap down"
+                              hint="Between two tickets one above the other."
+                              value={sizeText.tplGapY}
+                              onText={(text) => {
+                                setSizeText((t) => ({ ...t, tplGapY: text }));
+                                change({ template: { ...settings.template, gapYMm: numberOr(text, -1) } });
+                              }}
+                            />
+                            <Switch checked={settings.cutLines} onCheckedChange={(v) => change({ cutLines: v })} label="Cut lines" />
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 items-end gap-3">
+                            <MmField
                               id="pt-margin"
-                              inputMode="decimal"
+                              label="Margin"
+                              hint="Where the printer can't reach."
                               value={sizeText.margin}
-                              suffix={<InputAddon variant="suffix">mm</InputAddon>}
-                              onChange={(e) => {
-                                const text = e.target.value.replace(/[^\d.,]/g, "");
+                              onText={(text) => {
                                 setSizeText((t) => ({ ...t, margin: text }));
                                 change({ marginMm: Math.min(40, numberOr(text, 0)) });
                               }}
                             />
-                          </Field>
-                          <Switch checked={settings.cutLines} onCheckedChange={(v) => change({ cutLines: v })} label="Cut lines" />
-                        </div>
+                            <Switch checked={settings.cutLines} onCheckedChange={(v) => change({ cutLines: v })} label="Cut lines" />
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -520,8 +675,8 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
             <Card>
               <div className="flex flex-col gap-3">
                 <p className="type-body-sm m-0 text-text-soft">
-                  {formatNumber(chosen.length)} {chosen.length === 1 ? "ticket" : "tickets"}. Each keeps its own code and QR. Printing again takes no extra places.
-                  {parts > 1 ? ` Printed in ${parts} parts of up to ${PART_SIZE}, so your browser keeps up.` : ""}
+                  {formatNumber(chosen.length)} {chosen.length === 1 ? "ticket" : "tickets"} in one print job, at the size above. Each keeps its own code and QR.
+                  Printing again takes no extra places.
                 </p>
                 {printing && (
                   <div className="flex flex-col gap-1.5" role="status">
@@ -532,23 +687,10 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  {Array.from({ length: parts }, (_, part) => {
-                    const start = from + part * PART_SIZE;
-                    const end = Math.min(to, start + PART_SIZE - 1);
-                    return (
-                      <Button
-                        key={part}
-                        variant={part === 0 ? "primary" : "secondary"}
-                        disabled={!ready || !check || blocking.length > 0 || printing !== null}
-                        loading={printing?.part === part}
-                        loadingLabel="Preparing"
-                        onClick={() => void print(part)}
-                      >
-                        <Printer className="size-4" />
-                        {parts > 1 ? `Print tickets ${formatNumber(start)}–${formatNumber(end)}` : "Print or save as PDF"}
-                      </Button>
-                    );
-                  })}
+                  <Button disabled={!ready || !check || blocking.length > 0 || printing !== null} loading={printing !== null} loadingLabel="Preparing" onClick={() => void print()}>
+                    <Printer className="size-4" />
+                    {chosen.length > 1 ? `Print or save ${formatNumber(chosen.length)} tickets as PDF` : "Print or save as PDF"}
+                  </Button>
                 </div>
               </div>
             </Card>
@@ -566,7 +708,22 @@ function textOf(settings: PrintSettings) {
     paperWidth: String(settings.customPaper.width),
     paperHeight: String(settings.customPaper.height),
     margin: String(settings.marginMm),
+    bandOffset: String(settings.band.offsetMm),
+    bandLength: String(settings.band.lengthMm),
+    tplLeft: String(settings.template.leftMm),
+    tplTop: String(settings.template.topMm),
+    tplGapX: String(settings.template.gapXMm),
+    tplGapY: String(settings.template.gapYMm),
   };
+}
+
+/** A size box in millimetres; `onText` gets what was typed, digits and a decimal point only. */
+function MmField({ id, label, hint, value, onText }: { id: string; label: string; hint?: string; value: string; onText: (text: string) => void }) {
+  return (
+    <Field label={label} htmlFor={id} hint={hint}>
+      <InputGroup id={id} inputMode="decimal" value={value} suffix={<InputAddon variant="suffix">mm</InputAddon>} onChange={(e) => onText(e.target.value.replace(/[^\d.,]/g, ""))} />
+    </Field>
+  );
 }
 
 function Measure({ label, value }: { label: string; value: string }) {
@@ -596,6 +753,8 @@ function PagePreview({ settings, drawn }: { settings: PrintSettings; drawn: (Dra
   const scale = room && drawable ? Math.min(1, room / pagePx.width, 520 / pagePx.height) : 0;
   const t = settings.ticket;
   const lines = settings.cutLines && settings.paper !== "ticket";
+  // The same placement and turn as the print: each ticket's cell, and the ticket upright or turned inside it.
+  const turn = ticketBox(settings);
 
   return (
     <div ref={box} className="flex w-full flex-col items-center gap-2">
@@ -604,22 +763,34 @@ function PagePreview({ settings, drawn }: { settings: PrintSettings; drawn: (Dra
           <div style={{ width: `${sheet.page.width}mm`, height: `${sheet.page.height}mm`, transform: `scale(${scale})`, transformOrigin: "top left" }} className="relative bg-paper">
             {sheet.perPage > 0 &&
               Array.from({ length: Math.min(sheet.perPage, drawn?.length ?? sheet.perPage) }, (_, index) => {
-                const column = index % sheet.columns;
-                const row = Math.floor(index / sheet.columns);
+                const at = cellPosition(sheet, index);
                 const d = drawn?.[index];
                 const fit = d ? fitInside(d, t) : null;
                 return (
                   <div
                     key={index}
-                    style={{ left: `${sheet.offset.left + column * t.width}mm`, top: `${sheet.offset.top + row * t.height}mm`, width: `${t.width}mm`, height: `${t.height}mm` }}
+                    style={{ left: `${at.left}mm`, top: `${at.top}mm`, width: `${sheet.cell.width}mm`, height: `${sheet.cell.height}mm` }}
                     className={lines ? "absolute border border-dashed border-paper-line" : "absolute"}
                   >
+                    <div
+                      style={{ left: `${turn.left}mm`, width: `${turn.width}mm`, height: `${turn.height}mm`, transform: turn.transform ?? undefined, transformOrigin: "0 0" }}
+                      className="absolute top-0"
+                    >
+                    {settings.appearance === "wristband" && (
+                      // On screen only: where the band's printable area is. It isn't printed.
+                      <div
+                        aria-hidden="true"
+                        style={{ left: `${settings.band.offsetMm}mm`, width: `${settings.band.lengthMm}mm` }}
+                        className="pointer-events-none absolute inset-y-0 z-[1] border border-dashed border-accent"
+                      />
+                    )}
                     {d && fit ? (
                       // eslint-disable-next-line @next/next/no-img-element -- a local picture drawn in the browser
                       <img src={d.url} alt="" style={{ left: `${fit.left}mm`, top: `${fit.top}mm`, width: `${fit.width}mm`, height: `${fit.height}mm` }} className="absolute block" />
                     ) : (
                       <Skeleton shape="block" height="100%" />
                     )}
+                    </div>
                   </div>
                 );
               })}
