@@ -11,8 +11,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Note } from "@/components/ui/note";
 import { Pill } from "@/components/ui/pill";
 import type { PillTone } from "@/components/ui/pill";
-import { Table } from "@/components/ui/table";
-import type { ColumnDef } from "@/components/ui/table";
+import { ListCard } from "@/components/ui/list-card";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toaster";
 import type { StaffEvent } from "@/lib/api/events";
@@ -94,18 +93,28 @@ export function ReturnPrinted({ event, batch, onBack }: { event: StaffEvent; bat
     },
   });
 
-  const listColumns: ColumnDef<{ code: string }>[] = [
-    { key: "code", header: "Code", primary: true, filterValue: (r) => r.code, render: (r) => <code className="font-mono text-text">{r.code}</code> },
-    {
-      key: "remove",
-      header: "",
-      render: (r) => <IconButton aria-label={`Remove ${r.code}`} onClick={() => setCodes((list) => list.filter((c) => c !== r.code))} icon={<Trash2 />} />,
-    },
-  ];
-  const resultColumns: ColumnDef<{ code: string; outcome: BatchReturnOutcome }>[] = [
-    { key: "code", header: "Code", primary: true, filterValue: (r) => r.code, render: (r) => <code className="font-mono text-text">{r.code}</code> },
-    { key: "outcome", header: "Result", filterValue: (r) => OUTCOME_TEXT[r.outcome], render: (r) => <Pill tone={OUTCOME_TONE[r.outcome]} size="sm">{OUTCOME_TEXT[r.outcome]}</Pill> },
-  ];
+  /** A code as printed on the ticket, spaced so it's easy to compare with the paper. */
+  const shown = (code: string) => <code className="type-body font-mono font-semibold text-text">{code.split("").join(" ")}</code>;
+  // Newest first, so each scan appears where staff are looking.
+  const listRows = [...codes].reverse().map((code) => ({
+    name: shown(code),
+    status: <IconButton aria-label={`Remove ${code}`} onClick={() => setCodes((list) => list.filter((c) => c !== code))} icon={<Trash2 />} />,
+  }));
+  const resultRows = (results ?? []).map((r) => ({
+    name: shown(r.code),
+    status: (
+      <Pill tone={OUTCOME_TONE[r.outcome]} size="sm">
+        {OUTCOME_TEXT[r.outcome]}
+      </Pill>
+    ),
+  }));
+  const resultSummary = results
+    ? (Object.keys(OUTCOME_TEXT) as BatchReturnOutcome[])
+        .map((outcome) => ({ outcome, count: results.filter((r) => r.outcome === outcome).length }))
+        .filter((x) => x.count > 0)
+        .map((x) => `${formatNumber(x.count)} ${OUTCOME_TEXT[x.outcome].toLowerCase()}`)
+        .join(" · ")
+    : "";
 
   return (
     <div className="flex w-full max-w-6xl flex-col gap-6">
@@ -161,29 +170,20 @@ export function ReturnPrinted({ event, batch, onBack }: { event: StaffEvent; bat
         </div>
 
         <div className="flex flex-col gap-4">
-          <Table
-            columns={listColumns}
-            data={codes.map((code) => ({ code }))}
-            getRowId={(r) => r.code}
+          <ListCard
             title={codes.length ? `${formatNumber(codes.length)} to return` : "To return"}
-            searchable={false}
-            filters={false}
-            emptyState={<p className="type-body-sm m-0 p-4 text-text-soft">Scanned and typed codes appear here. Check them, then return them together.</p>}
+            subtitle={
+              codes.length
+                ? "Newest first. Check each code against the ticket in your hand."
+                : "Scanned and typed codes appear here. Check them, then return them together."
+            }
+            rows={listRows}
           />
           <Button onClick={() => run.mutate(codes)} disabled={codes.length === 0} loading={run.isPending} loadingLabel="Returning">
             <Undo2 className="size-4" />
             {codes.length > 1 ? `Return ${formatNumber(codes.length)} tickets` : "Return ticket"}
           </Button>
-          {results && (
-            <Table
-              columns={resultColumns}
-              data={results}
-              getRowId={(r) => r.code}
-              title="Results"
-              searchable={false}
-              filters={false}
-            />
-          )}
+          {results && <ListCard title="Results" subtitle={resultSummary} rows={resultRows} />}
         </div>
       </div>
     </div>
