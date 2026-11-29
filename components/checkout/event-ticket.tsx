@@ -29,13 +29,15 @@ export interface EventTicketProps {
   position?: string;
   /** The event's own design (the editor). Without it, the design chosen in the switch is used. */
   look?: TicketLook;
+  /** Staff: Print opens the print screen (sizes, paper) instead of printing this picture on one page. */
+  onPrint?: () => void;
 }
 
 /**
  * One ticket in the chosen design. The picture on screen is the very one that's downloaded, shared and printed
  * (`lib/ticket-image.ts`). The QR holds the code only.
  */
-export function EventTicket({ eventName, eventSlug, organizerName, startsAt, timeZone, venue, coverUrl, ticketType, guest, code, position, look }: EventTicketProps) {
+export function EventTicket({ eventName, eventSlug, organizerName, startsAt, timeZone, venue, coverUrl, ticketType, guest, code, position, look, onPrint }: EventTicketProps) {
   const chosen = useTicketDesign();
   const design = look?.design ?? chosen;
   // The editor can hide details and swap the picture.
@@ -133,7 +135,7 @@ export function EventTicket({ eventName, eventSlug, organizerName, startsAt, tim
             Share
           </Button>
         )}
-        <Button variant="secondary" disabled={!ready} onClick={() => ready && printImage(URL.createObjectURL(ready.blob))}>
+        <Button variant="secondary" disabled={!ready && !onPrint} onClick={() => (onPrint ? onPrint() : ready && printImage(URL.createObjectURL(ready.blob)))}>
           <Printer className="size-4" />
           Print
         </Button>

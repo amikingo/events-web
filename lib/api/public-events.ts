@@ -26,6 +26,8 @@ export interface PublicEventCard {
   cover: { url: string } | null;
   /** Show or hide the sign-up button. */
   registration_open: boolean;
+  /** False on a paper-only event: tickets are sold in person, and `registration_open` is false too. Missing from an older API. */
+  online_sales?: boolean;
   /** Active PUBLIC ticket types with their prices. Missing from an older API's catalog: then prices aren't known. */
   ticket_types?: PublicTicketType[];
 }

@@ -48,6 +48,8 @@ interface Values {
   holderAffiliation: HolderFieldSetting;
   holderCountry: HolderFieldSetting;
   purchaseLimit: string;
+  /** Printed tickets: false is a paper-only event (no new public checkout). */
+  onlineSales: boolean;
   /** Phase 9: when the doors open; empty = at the start. */
   doorsAt: string;
 }
@@ -94,6 +96,7 @@ function startValues(event: StaffEvent | undefined, timeZone: string): Values {
     holderAffiliation: (event?.holder_fields ?? DEFAULT_HOLDER_FIELDS).affiliation,
     holderCountry: (event?.holder_fields ?? DEFAULT_HOLDER_FIELDS).country,
     purchaseLimit: event?.purchase_limit_per_mobile ? String(event.purchase_limit_per_mobile) : "",
+    onlineSales: event?.online_sales ?? true,
     doorsAt: isoToZonedLocal(event?.doors_open_at ?? null, timeZone),
   };
 }
@@ -132,6 +135,7 @@ function toInput(v: Values, timeZone: string, sendSlug: boolean): EventInput {
     // All five together, as the API asks, in either mode.
     holder_fields: { name: v.holderName, mobile: v.holderMobile, email: v.holderEmail, affiliation: v.holderAffiliation, country: v.holderCountry },
     purchase_limit_per_mobile: v.purchaseLimit.trim() ? Number(v.purchaseLimit.trim()) : null,
+    online_sales: v.onlineSales,
     doors_open_at: zonedLocalToIso(v.doorsAt, timeZone),
   };
 }
@@ -530,6 +534,17 @@ export function EventForm({ event, timeZone, organizationId, organizationSlug, v
                     placeholder="No limit"
                     autoComplete="off"
                   />
+                </Field>
+
+                <Field
+                  label="Online sales"
+                  hint={
+                    values.onlineSales
+                      ? "Guests can get tickets on the public page. Printed tickets can be sold too."
+                      : "Tickets for this event are sold on paper only. The public page stays visible, without checkout."
+                  }
+                >
+                  <Switch checked={values.onlineSales} onCheckedChange={(v) => set("onlineSales", v)} label="Sell tickets online" />
                 </Field>
               </div>
             </Card>

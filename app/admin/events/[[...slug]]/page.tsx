@@ -38,6 +38,9 @@ import { CoverTab, TicketTypesTab, isEditable } from "./event-tabs";
 import { DoorScreen } from "./door";
 import { IssueTicketsForm } from "./issue-tickets-form";
 import { OrderPage, OrdersTab } from "./orders-tab";
+import { BatchForm } from "./batch-form";
+import { BatchPage } from "./batch-page";
+import { PrintedTicketsTab, batchBlockedReason, batchPath, newBatchPath } from "./printed-tickets-tab";
 import { RegistrationsTab } from "./registrations-tab";
 import { TicketDesignPage } from "./ticket-design-page";
 
@@ -211,9 +214,10 @@ function EventsView({ organizationId }: { organizationId: string }) {
   const clientName = (id: string | null) => (id ? (clients.find((c) => c.id === id)?.name ?? "A client") : "Our own event");
 
   // An event's own pages beyond the record: /events/{id}/issue (Issue tickets), /events/{id}/door (the door),
-  // /events/{id}/design (Ticket design) and /events/{id}/orders/{orderId}.
+  // /events/{id}/design (Ticket design), /events/{id}/orders/{orderId}, and printed tickets: /events/{id}/batches/new
+  // (Print a batch) and /events/{id}/batches/{batchId}.
   const [, sub, subId] = pathname.slice(BASE.length).split("/").filter(Boolean);
-  if (openId && (sub === "issue" || sub === "door" || sub === "design" || (sub === "orders" && subId))) {
+  if (openId && (sub === "issue" || sub === "door" || sub === "design" || ((sub === "orders" || sub === "batches") && subId))) {
     const ev = events.find((e) => e.id === openId);
     if (!ev) {
       if (list.isPending || detail.isPending) return null;
@@ -236,6 +240,24 @@ function EventsView({ organizationId }: { organizationId: string }) {
         return <EmptyState size="lg" title="You can't issue tickets" description="Ask an admin for the Guests › create right." />;
       }
       return <IssueTicketsForm event={ev} onDone={(orderId) => go(orderId ? `${BASE}/${ev.id}/orders/${orderId}` : `${BASE}/${ev.id}`)} />;
+    }
+    if (sub === "batches") {
+      if (!can("read", MODULE_CODES.REGISTRATIONS)) {
+        return <EmptyState size="lg" title="You can't see printed tickets" description="Ask an admin for the Guests › view right." />;
+      }
+      if (subId === "new") {
+        if (!can("create", MODULE_CODES.REGISTRATIONS)) {
+          return <EmptyState size="lg" title="You can't print tickets" description="Ask an admin for the Guests › create right." />;
+        }
+        return (
+          <BatchForm
+            event={ev}
+            onDone={(batchId) => go(batchId ? batchPath(ev.id, batchId) : `${BASE}/${ev.id}`)}
+            onOrders={() => go(`${BASE}/${ev.id}/issue`)}
+          />
+        );
+      }
+      return <BatchPage event={ev} batchId={subId!} onBack={() => go(`${BASE}/${ev.id}`)} />;
     }
     return <OrderPage event={ev} orderId={subId!} />;
   }
@@ -394,7 +416,12 @@ function EventsView({ organizationId }: { organizationId: string }) {
           ),
         };
         const design = { label: "Ticket design", onClick: () => go(`${BASE}/${e.id}/design`) };
-        if (!canUpdate) return base;
+        // Printed tickets: a way in from the event's actions for staff who may print (Guests › create), while printing is possible.
+        const print =
+          can("create", MODULE_CODES.REGISTRATIONS) && batchBlockedReason(e, Date.now()) === null
+            ? [{ label: "Print tickets", onClick: () => go(newBatchPath(e.id)) }]
+            : [];
+        if (!canUpdate) return print.length ? { ...base, secondary: print[0] } : base;
         if (!isEditable(e)) return { ...base, secondary: design };
         if (e.status === "DRAFT") {
           return {
@@ -404,7 +431,7 @@ function EventsView({ organizationId }: { organizationId: string }) {
               onClick: () => setPublishTarget(e),
             },
             secondary: edit,
-            menu: [design, cancelItem],
+            menu: [design, ...print, cancelItem],
           };
         }
         return {
@@ -412,6 +439,7 @@ function EventsView({ organizationId }: { organizationId: string }) {
           primary: edit,
           secondary: design,
           menu: [
+            ...print,
             { label: "Reschedule", onClick: () => setRescheduleTarget(e) },
             {
               label: "Close event",
@@ -453,12 +481,20 @@ function EventsView({ organizationId }: { organizationId: string }) {
           { id: "overview", label: "Overview" },
           { id: "tickets", label: "Ticket types" },
           // The guest list needs the Guests module (REGISTRATIONS): a role without it never sees the tab.
-          ...(can("read", MODULE_CODES.REGISTRATIONS) ? [{ id: "guests", label: "Guests" }, { id: "orders", label: "Orders" }] : []),
+          ...(can("read", MODULE_CODES.REGISTRATIONS)
+            ? [
+                { id: "guests", label: "Guests" },
+                { id: "orders", label: "Orders" },
+                { id: "printed", label: "Printed tickets" },
+              ]
+            : []),
           { id: "cover", label: "Cover" },
         ],
         content: (e, tab) =>
           tab === "orders" ? (
             <OrdersTab event={e} />
+          ) : tab === "printed" ? (
+            <PrintedTicketsTab event={e} canCreate={can("create", MODULE_CODES.REGISTRATIONS)} />
           ) : tab === "guests" ? (
             <RegistrationsTab
               event={e}

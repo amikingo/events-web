@@ -15,6 +15,8 @@ export interface ReturnTarget {
   code: string | null;
   name: string;
   price: { amount: string; currency: string };
+  /** A printed ticket given back unsold: voided, no refund (issuing its batch recorded no payment). */
+  printed?: boolean;
 }
 
 /**
@@ -34,7 +36,7 @@ export function ReturnTicketDialog({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const paid = target ? !isFreePrice(target.price.amount) : false;
+  const paid = target ? !target.printed && !isFreePrice(target.price.amount) : false;
 
   const run = useMutation({
     mutationFn: (t: ReturnTarget) => returnTicket(organizationId, eventId, t.id),
@@ -71,7 +73,9 @@ export function ReturnTicketDialog({
       description={
         paid && target
           ? `The place is freed and the code stops working. A refund of ${formatPrice(target.price.amount, target.price.currency)} will be due; you'll record it under Payments.`
-          : "The place is freed and the code stops working. No message is sent."
+          : target?.printed
+            ? "This unsold printed ticket is voided: the place is freed and the code stops working. No refund is recorded."
+            : "The place is freed and the code stops working. No message is sent."
       }
       confirmLabel="Return ticket"
       cancelLabel="Keep ticket"

@@ -22,7 +22,9 @@ export interface CheckIn {
     ticket_type: { code: string; name: string };
     /** null for an unnamed ticket. */
     holder: { first_name: string; last_name: string | null } | null;
-    order: { reference: string };
+    /** null for a printed ticket, which names its batch instead. */
+    order: { reference: string } | null;
+    batch?: { number: number } | null;
   };
 }
 

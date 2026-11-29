@@ -80,6 +80,14 @@ export const paymentCaseQk = {
   detail: (organizationId: string, caseId: string) => ["payment-cases", organizationId, "detail", caseId] as const,
 };
 
+/** An event's printed ticket batches (counts) and one batch's print view (codes). */
+export const batchQk = {
+  all: (organizationId: string, eventId: string) => ["ticket-batches", organizationId, eventId] as const,
+  list: (organizationId: string, eventId: string, params: { page: number; pageSize: number }) => ["ticket-batches", organizationId, eventId, "list", params] as const,
+  detail: (organizationId: string, eventId: string, batchId: string) => ["ticket-batches", organizationId, eventId, "detail", batchId] as const,
+  print: (organizationId: string, eventId: string, batchId: string) => ["ticket-batches", organizationId, eventId, "print", batchId] as const,
+};
+
 export const registrationQk = {
   all: (organizationId: string, eventId: string) => ["registrations", organizationId, eventId] as const,
   list: (organizationId: string, eventId: string, params: RegistrationListParams) => ["registrations", organizationId, eventId, "list", params] as const,

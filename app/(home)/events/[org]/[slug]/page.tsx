@@ -28,9 +28,11 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /** Why the form isn't shown, in words. */
-function registrationClosedText(event: { endsAt: string; timezone?: string; registration?: { opensAt: string | null } }, nowIso: string): string {
+function registrationClosedText(event: { endsAt: string; timezone?: string; registration?: { opensAt: string | null; onlineSales: boolean } }, nowIso: string): string {
   const now = Date.parse(nowIso);
   if (now >= Date.parse(event.endsAt)) return "This event has ended.";
+  // A paper-only event: the page stays up, tickets are sold in person.
+  if (event.registration && !event.registration.onlineSales) return "Tickets for this event are sold in person.";
   const opens = event.registration?.opensAt;
   if (opens && now < Date.parse(opens)) return `Registration opens ${formatMomentFull(opens, event.timezone)}.`;
   return "Registration for this event has closed.";

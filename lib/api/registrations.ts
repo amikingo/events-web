@@ -34,8 +34,10 @@ export interface Registration {
   /** null for an unnamed ticket (a QUICK event's order): show the buyer's mobile from `order` instead. */
   person: { id: string; first_name: string; last_name: string | null; phone: string | null; email: string | null; affiliation_name: string | null } | null;
   ticket_type: { id: string; code: string; name: string };
-  /** The order the ticket came in (Phase 7). */
-  order: { id: string; reference: string; buyer_mobile: string | null };
+  /** The order the ticket came in (Phase 7); null for a printed ticket, which belongs to a batch instead. */
+  order: { id: string; reference: string; buyer_mobile: string | null } | null;
+  /** The printed batch the ticket came from; null for a ticket of an order. */
+  batch?: { id: string; number: number } | null;
   price: { amount: string; currency: string };
   /** Phase 8: when the ticket was let in at the door, and by whom (a user id); null until then. */
   checked_in_at: string | null;

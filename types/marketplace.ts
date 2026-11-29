@@ -172,6 +172,8 @@ export interface EventItem {
 /** What the sign-up form needs from the API's event page. */
 export interface EventRegistration {
   open: boolean;
+  /** False on a paper-only event: tickets are sold in person. */
+  onlineSales: boolean;
   opensAt: string | null;
   closesAt: string | null;
   /** Show this notice on the form and send its version back. */

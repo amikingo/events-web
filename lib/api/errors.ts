@@ -106,6 +106,12 @@ export function describeApiError(error: unknown, noun = "item"): string {
       return "This ticket is waiting for payment.";
     case "ticket_already_used":
       return "This ticket was already used at the door.";
+    case "holder_details_required":
+      return "This event requires attendee details, so blank tickets can't be printed. Issue tickets to each guest, then print them from their order.";
+    case "online_sales_closed":
+      return "Tickets for this event are sold in person.";
+    case "batch_ticket_not_changeable":
+      return "A printed ticket keeps its batch. Print a new batch instead.";
     case "payment_case_already_resolved":
       return "This case was already closed with a different outcome.";
     case "ticket_not_admissible": {

@@ -39,6 +39,7 @@ import { takeStaffHandover } from "@/lib/order-tokens";
 import { formatPrice, isFreePrice } from "@/lib/price";
 import { orderQk, organizationQk, venueQk } from "@/lib/query-keys";
 import { MODULE_CODES } from "@/lib/constants/modules";
+import { PrintTickets } from "./print-tickets";
 import { ReturnTicketDialog } from "./return-ticket";
 
 const orderPath = (eventId: string, orderId: string) => `/admin/events/${eventId}/orders/${orderId}`;
@@ -148,7 +149,14 @@ const TICKETS_SHOWN = 6;
  * The order's tickets as the buyer sees them (cover, details, QR), to download, share or print for a guest. Only
  * confirmed tickets with a code have one: held, cancelled and returned tickets stay in the table.
  */
-function OrderTickets({ event, tickets }: { event: StaffEvent; tickets: OrderTicket[] }) {
+/** What the print screen needs to draw one of the order's tickets. */
+export interface TicketToPrint {
+  ticket: OrderTicket;
+  organizerName: string;
+  venue: string | null;
+}
+
+function OrderTickets({ event, tickets, onPrint }: { event: StaffEvent; tickets: OrderTicket[]; onPrint: (target: TicketToPrint) => void }) {
   const { assignment } = useAuth();
   const switched = useTicketDesign();
   // The event's saved design, the one its buyers get.
@@ -196,6 +204,13 @@ function OrderTickets({ event, tickets }: { event: StaffEvent; tickets: OrderTic
               guest={t.holder ? [t.holder.first_name, t.holder.last_name].filter(Boolean).join(" ") : null}
               code={t.code!}
               position={issued.length > 1 ? `Ticket ${i + 1} of ${issued.length}` : undefined}
+              onPrint={() =>
+                onPrint({
+                  ticket: t,
+                  organizerName: organization.data?.name ?? assignment?.organization?.name ?? "",
+                  venue: venue ? [venue.name, venue.city].filter(Boolean).join(", ") : null,
+                })
+              }
             />
           </li>
         ))}
@@ -216,6 +231,9 @@ export function OrderPage({ event, orderId, back: backTo }: { event: StaffEvent;
   const orgId = event.organization_id;
   const { can } = useModuleAccess();
   const [returning, setReturning] = useState<OrderTicket | null>(null);
+  // One registered ticket on the print screen (sizes, paper), in place of the order page until Back.
+  const [printing, setPrinting] = useState<TicketToPrint | null>(null);
+  const saved = useEventTicketDesign(orgId, event.id);
   // Returning follows cancelling's rules: Guests › update, while the event is published or closed.
   const canReturn = can("update", MODULE_CODES.REGISTRATIONS) && (event.status === "PUBLISHED" || event.status === "CLOSED");
   const query = useQuery({ queryKey: orderQk.detail(orgId, event.id, orderId), queryFn: ({ signal }) => getOrder(orgId, event.id, orderId, signal) });
@@ -241,6 +259,35 @@ export function OrderPage({ event, orderId, back: backTo }: { event: StaffEvent;
     return <EmptyState size="lg" tone="danger" title="We couldn't load this order" description={describeApiError(query.error, "order")} actions={back} />;
   }
   const order = query.data;
+  if (printing) {
+    if (saved.loading) return <Skeleton shape="block" height={360} />;
+    const t = printing.ticket;
+    return (
+      <PrintTickets
+        title="Print a ticket"
+        subtitle={`Order ${order.reference} · ${t.ticket_type.name}. The guest's own code; the name and price follow the event's ticket design.`}
+        event={{
+          name: event.name,
+          organizerName: printing.organizerName,
+          startsAt: event.starts_at,
+          timeZone: event.timezone,
+          venue: printing.venue,
+          coverUrl: event.cover ? assetUrl(event.cover.url) : null,
+        }}
+        tickets={[
+          {
+            code: t.code!,
+            ticketTypeName: t.ticket_type.name,
+            price: t.price,
+            guest: t.holder ? [t.holder.first_name, t.holder.last_name].filter(Boolean).join(" ") : null,
+          },
+        ]}
+        look={saved.look}
+        onBack={() => setPrinting(null)}
+        backLabel="Back to order"
+      />
+    );
+  }
   const holderName = (h: OrderTicket["holder"]) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : "Unnamed ticket");
   const initials = (h: OrderTicket["holder"]) => (h ? `${h.first_name[0] ?? ""}${h.last_name?.[0] ?? ""}`.toUpperCase() || "?" : "?");
   const from = order.source === "PUBLIC" ? (order.bought_with_account ? "Online, signed in" : "Online") : "Issued by staff";
@@ -411,7 +458,7 @@ export function OrderPage({ event, orderId, back: backTo }: { event: StaffEvent;
         emptyState={<EmptyState size="sm" title="No tickets in this order" description="This shouldn't happen. Reload the page." />}
       />
 
-      <OrderTickets event={event} tickets={order.tickets} />
+      <OrderTickets event={event} tickets={order.tickets} onPrint={setPrinting} />
 
       <ReturnTicketDialog
         organizationId={orgId}

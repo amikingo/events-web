@@ -349,7 +349,7 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
                 </p>
                 <p className="type-body m-0 max-w-[420px] opacity-90">
                   {outcome.kind === "admitted"
-                    ? `${outcome.checkIn.ticket.ticket_type.name} · ${outcome.checkIn.ticket.code}`
+                    ? `${outcome.checkIn.ticket.ticket_type.name} · ${outcome.checkIn.ticket.code}${outcome.checkIn.ticket.batch ? ` · Printed, batch ${outcome.checkIn.ticket.batch.number}` : ""}`
                     : outcome.kind === "already"
                       ? `Used ${formatMomentShort(outcome.checkIn.checked_in_at, event.timezone)}. Check it's the same person.`
                       : outcome.kind === "refused"

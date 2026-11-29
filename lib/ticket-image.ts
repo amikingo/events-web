@@ -269,11 +269,29 @@ async function stage(data: TicketImageData, size: { width: number; height: numbe
     ctx.fillStyle = g;
     ctx.fillRect(x, y, w, h);
   };
-  /** The ticket type in a coloured pill; `x` is its right edge when `right`. */
+  /**
+   * The ticket type in a coloured pill; `x` is its right edge when `right`. A long label (a name with its price, such
+   * as "General Admission · 2,000 ETB") first gets smaller, down to 60%; if it still doesn't fit, only the name is
+   * shortened, so a price is always shown whole. The pill keeps its height.
+   */
   const pill = (x: number, y: number, px: number, maxWidth: number, right = false) => {
-    font(600, px);
-    const label = wrap(ctx, data.ticketType, maxWidth - px * 1.8, 1)[0] ?? "";
-    const w = ctx.measureText(label).width + px * 1.8;
+    const pad = px * 1.8;
+    const room = maxWidth - pad;
+    let size = px;
+    font(600, size);
+    while (ctx.measureText(data.ticketType).width > room && size > px * 0.6) {
+      size -= 1;
+      font(600, size);
+    }
+    let label = data.ticketType;
+    if (ctx.measureText(label).width > room) {
+      const at = label.lastIndexOf(" · ");
+      if (at > 0) {
+        const price = label.slice(at);
+        label = `${wrap(ctx, label.slice(0, at), Math.max(0, room - ctx.measureText(price).width), 1)[0] ?? ""}${price}`;
+      } else label = wrap(ctx, label, room, 1)[0] ?? "";
+    }
+    const w = ctx.measureText(label).width + pad;
     const h = px * 2;
     const left = right ? x - w : x;
     ctx.fillStyle = colors.accent;
@@ -306,8 +324,11 @@ async function stage(data: TicketImageData, size: { width: number; height: numbe
     }
     ctx.globalCompositeOperation = "source-over";
   };
+  /** The side of the largest QR drawn, in pixels: the print screen turns it into millimetres. */
+  let qrSide = 0;
   /** The QR (on its own white square) and the spaced code under it, centred on `cx`. */
   const scan = (cx: number, y: number, side: number, codeColor: string, codePx: number) => {
+    qrSide = Math.max(qrSide, side);
     ctx.fillStyle = colors.paper;
     ctx.beginPath();
     ctx.roundRect(cx - side / 2 - 18, y - 18, side + 36, side + 36, 24);
@@ -344,7 +365,7 @@ async function stage(data: TicketImageData, size: { width: number; height: numbe
     ctx.drawImage(logo, left + 16, y + 12, w, h);
   };
 
-  return { canvas, ctx, colors, chosen, mix, token, family, wrap, text, picture, own, shade, pill, tear, scan, centred, mark };
+  return { canvas, ctx, colors, chosen, mix, token, family, wrap, text, picture, own, shade, pill, tear, scan, centred, mark, qrSide: () => qrSide };
 }
 
 /** The canvas and drawing helpers a design is given. */
@@ -712,7 +733,19 @@ function custom(s: Stage, data: TicketImageData, art: TicketArtwork, image: HTML
 
 const DRAW: Record<StandardDesign, (s: Stage, data: TicketImageData) => void> = { poster, stub, minimal, night, concert, cinema, festival, classic, ...WIDE_DRAW };
 
-export async function renderTicketImage(data: TicketImageData, design: TicketDesign = "poster"): Promise<Blob> {
+/** A drawn ticket with its size and the side of its QR, all in pixels (for printing at a chosen size). */
+export interface DrawnTicket {
+  blob: Blob;
+  width: number;
+  height: number;
+  qrSide: number;
+}
+
+const toPng = (canvas: HTMLCanvasElement) =>
+  new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Couldn't draw the ticket"))), "image/png"));
+
+/** A ticket in one of the designs (or custom artwork), with the measures the print screen needs. */
+export async function renderTicketPicture(data: TicketImageData, design: TicketDesign = "poster"): Promise<DrawnTicket> {
   // Custom artwork has everything on it already: no cover or logo to load.
   const s = await stage(design === "custom" ? { ...data, coverUrl: null, logo: null } : data, ticketSize(design, data.artwork));
   if (design === "custom") {
@@ -720,5 +753,74 @@ export async function renderTicketImage(data: TicketImageData, design: TicketDes
     if (!data.artwork || !image) throw new Error("Couldn't read the artwork");
     custom(s, data, data.artwork, image);
   } else DRAW[design](s, data);
-  return new Promise((resolve, reject) => s.canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Couldn't draw the ticket"))), "image/png"));
+  return { blob: await toPng(s.canvas), width: s.canvas.width, height: s.canvas.height, qrSide: s.qrSide() };
+}
+
+export async function renderTicketImage(data: TicketImageData, design: TicketDesign = "poster"): Promise<Blob> {
+  return (await renderTicketPicture(data, design)).blob;
+}
+
+/**
+ * The compact paper stub (printed tickets): drawn at exactly `size` pixels, any proportion. White paper, a stripe in
+ * the design's colour, the QR on its white square with the code under it, and beside it (below it on a tall stub) the
+ * event, the short date, the ticket type (with its price when shown), the venue and guest when shown, and the organizer.
+ * The QR is always square and never cropped; the text shrinks with the stub.
+ */
+export async function renderStubTicket(data: TicketImageData, size: { width: number; height: number }): Promise<DrawnTicket> {
+  const s = await stage({ ...data, coverUrl: null, photo: null }, size);
+  const { ctx, colors } = s;
+  const W = size.width;
+  const H = size.height;
+  const tall = H > W * 1.15;
+  const short = Math.min(W, H);
+  const pad = Math.round(short * 0.07);
+  ctx.fillStyle = colors.paper;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = colors.accent;
+  if (tall) ctx.fillRect(0, 0, W, Math.max(6, pad * 0.45));
+  else ctx.fillRect(0, 0, Math.max(6, pad * 0.45), H);
+
+  // The QR block: the QR, its white plate (18 px each side) and the code under it (36 px gap plus the code).
+  const codePx = Math.max(14, short * 0.075);
+  const block = (side: number) => side + 36 + codePx + 18;
+  const lines = [data.eventName, data.whenShort, data.ticketType, data.venue, data.guest].filter(Boolean).length;
+  let side: number;
+  let cx: number;
+  let top: number;
+  let textX: number;
+  let textY: number;
+  let textW: number;
+  if (tall) {
+    // QR on top, text below.
+    side = Math.min(W - pad * 2 - 36, H * 0.5 - codePx - 54);
+    cx = W / 2;
+    top = pad + 18 + Math.max(6, pad * 0.45);
+    textX = pad;
+    textY = top + block(side) + pad * 0.8;
+    textW = W - pad * 2;
+  } else {
+    side = Math.min(H - pad * 2 - 36 - codePx - 18, W * 0.42);
+    cx = pad * 1.2 + 18 + side / 2;
+    top = (H - (side + 36 + codePx)) / 2;
+    textX = cx + side / 2 + 18 + pad;
+    textW = W - textX - pad;
+    textY = 0;
+  }
+  s.scan(cx, top, Math.max(1, side), colors.ink, codePx);
+
+  const unit = tall ? W : H;
+  const namePx = unit * (tall ? 0.075 : 0.1);
+  const linePx = unit * (tall ? 0.055 : 0.07);
+  const smallPx = unit * (tall ? 0.045 : 0.058);
+  // Room the text needs, so it's centred beside the QR on a wide stub.
+  const textHeight = namePx * 2.3 + (linePx + 12) * Math.max(1, lines - 1) + smallPx + 24;
+  let y = tall ? textY + namePx : Math.max(pad + namePx, (H - textHeight) / 2 + namePx);
+  y = s.text(data.eventName, textX, y, { width: textW, max: 2, px: namePx, weight: 700, color: colors.ink, gap: namePx * 0.2 });
+  y = s.text(data.whenShort, textX, y + linePx * 0.2, { width: textW, px: linePx, weight: 500, color: colors.ink, alpha: 0.75 });
+  if (data.venue) y = s.text(data.venue, textX, y, { width: textW, px: linePx, weight: 500, color: colors.ink, alpha: 0.6 });
+  s.pill(textX, y - linePx * 0.4, linePx, textW);
+  y += linePx * 2.2;
+  if (data.guest) y = s.text(data.guest, textX, y, { width: textW, px: linePx, weight: 600, color: colors.ink });
+  s.text(data.organizerName, textX, Math.min(H - pad, y + smallPx * 0.6), { width: textW, px: smallPx, weight: 500, color: colors.ink, alpha: 0.5 });
+  return { blob: await toPng(s.canvas), width: W, height: H, qrSide: s.qrSide() };
 }

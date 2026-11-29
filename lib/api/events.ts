@@ -63,6 +63,8 @@ export interface StaffEvent {
   holder_fields: HolderFields;
   /** Most tickets one mobile may hold at this event, across every order; null = no limit. */
   purchase_limit_per_mobile: number | null;
+  /** Printed tickets: false is a paper-only event (no new public checkout; staff orders and printed batches still work). */
+  online_sales: boolean;
   published_at: string | null;
   /** Phase 9: when the doors open for admission; null = at `starts_at`. Admission ends at `ends_at`. */
   doors_open_at: string | null;
@@ -92,6 +94,8 @@ export interface EventInput {
   registration_mode?: RegistrationMode;
   holder_fields?: HolderFields;
   purchase_limit_per_mobile?: number | null;
+  /** Printed tickets: false closes new public checkout (paper only). Default true. */
+  online_sales?: boolean;
   /** Phase 9: optional, before `ends_at`; null opens the doors at the start. */
   doors_open_at?: string | null;
   customer_account_id: string | null;

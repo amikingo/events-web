@@ -223,6 +223,7 @@ export async function loadEventDetail(organizationSlug: string, eventSlug: strin
     ...ticketsOf(detail, startsAt, endsAt, detail.registration_opens_at, detail.registration_closes_at),
     registration: {
       open: detail.registration_open,
+      onlineSales: detail.online_sales !== false,
       opensAt: detail.registration_opens_at,
       closesAt: detail.registration_closes_at,
       privacyVersion: detail.privacy_notice.version,

@@ -467,7 +467,10 @@ export function RegistrationsTab({
 
   const chosenTicket = activeTickets.find((t) => t.id === selectedTicketId);
 
-  const openOrder = (r: Registration) => window.history.pushState(null, "", `/admin/events/${event.id}/orders/${r.order.id}`);
+  // A printed ticket has no order: it opens its batch instead.
+  const openOrder = (r: Registration) =>
+    window.history.pushState(null, "", r.order ? `/admin/events/${event.id}/orders/${r.order.id}` : `/admin/events/${event.id}/batches/${r.batch?.id ?? ""}`);
+  const printedLabel = (r: Registration) => `Printed · Batch ${r.batch?.number ?? ""}`.trim();
   const initials = (r: Registration) =>
     r.person ? `${r.person.first_name[0] ?? ""}${r.person.last_name?.[0] ?? ""}`.toUpperCase() || "?" : "?";
 
@@ -483,7 +486,7 @@ export function RegistrationsTab({
           <div className="flex min-w-0 flex-col">
             <span className={r.person ? "type-body truncate font-medium text-text" : "type-body truncate font-medium text-text-soft"}>{fullName(r.person)}</span>
             <span className="type-body-sm truncate text-text-faint">
-              {r.person ? (r.person.phone ? nationalMobile(r.person.phone) : (r.person.email ?? "No contact")) : `Bought by ${r.order.buyer_mobile ? nationalMobile(r.order.buyer_mobile) : "an unknown mobile"}`}
+              {r.person ? (r.person.phone ? nationalMobile(r.person.phone) : (r.person.email ?? "No contact")) : r.order ? `Bought by ${r.order.buyer_mobile ? nationalMobile(r.order.buyer_mobile) : "an unknown mobile"}` : "Printed ticket"}
             </span>
           </div>
         </div>
@@ -503,7 +506,7 @@ export function RegistrationsTab({
     {
       key: "order",
       header: "Order",
-      filterValue: (r) => r.order.reference,
+      filterValue: (r) => r.order?.reference ?? printedLabel(r),
       accessor: (r) => (
         <TextLink
           onClick={(e) => {
@@ -511,7 +514,7 @@ export function RegistrationsTab({
             openOrder(r);
           }}
         >
-          {r.order.reference}
+          {r.order ? r.order.reference : printedLabel(r)}
         </TextLink>
       ),
     },
@@ -642,8 +645,9 @@ export function RegistrationsTab({
           totalRows={list.data?.totalItems ?? 0}
           onRowClick={openOrder}
           rowActions={(r) => [
-            { key: "order", label: "Open order", icon: <Receipt />, onClick: openOrder },
-            ...(canChange && r.status === "CONFIRMED" && canChangeTicketType
+            { key: "order", label: r.order ? "Open order" : "Open batch", icon: <Receipt />, onClick: openOrder },
+            // A printed ticket keeps its batch's ticket type and face value.
+            ...(canChange && r.status === "CONFIRMED" && canChangeTicketType && r.order
               ? [
                   {
                     key: "ticket",
@@ -669,7 +673,8 @@ export function RegistrationsTab({
                   },
                 ]
               : []),
-            ...(canChange && r.status === "CANCELLED" ? [{ key: "back", label: "Bring back", icon: <RotateCcw />, onClick: (row: Registration) => change.mutate({ registration: row, to: "CONFIRMED" }) }] : []),
+            // A returned printed ticket stays void: its code may be in someone's hands.
+            ...(canChange && r.status === "CANCELLED" && r.order ? [{ key: "back", label: "Bring back", icon: <RotateCcw />, onClick: (row: Registration) => change.mutate({ registration: row, to: "CONFIRMED" }) }] : []),
           ]}
           toolbarActions={
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
@@ -717,7 +722,7 @@ export function RegistrationsTab({
       <ReturnTicketDialog
         organizationId={orgId}
         eventId={event.id}
-        target={confirmCancel ? { id: confirmCancel.id, code: confirmCancel.code, name: possessive(fullName(confirmCancel.person)), price: confirmCancel.price } : null}
+        target={confirmCancel ? { id: confirmCancel.id, code: confirmCancel.code, name: possessive(fullName(confirmCancel.person)), price: confirmCancel.price, printed: confirmCancel.order === null } : null}
         onClose={() => {
           setConfirmCancel(null);
           refreshSummary();
