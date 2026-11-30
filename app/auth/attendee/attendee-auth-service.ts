@@ -120,7 +120,7 @@ export const attendeeAuth = {
     return currentGuestSession()?.user ?? (snapshot ?? null);
   },
 
-  async signUp(input: { first_name: string; last_name: string; mobile: string; password: string }): Promise<{ mobile: string }> {
+  async signUp(input: { first_name: string; middle_name: string; last_name: string; mobile: string; password: string }): Promise<{ mobile: string }> {
     return signUpCustomer(input);
   },
 

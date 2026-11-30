@@ -1,7 +1,7 @@
 /**
  * Guest accounts & My Tickets (Phase 6).
  *
- *   POST /v1/auth/customer/signup            { first_name, last_name, mobile, password }
+ *   POST /v1/auth/customer/signup            { first_name, middle_name, last_name, mobile, password }
  *   POST /v1/auth/customer/signup/confirm    { mobile, otp, password }
  *   POST /v1/auth/customer/signup/resend     { mobile }
  *   POST /v1/auth/customer/code              { mobile }
@@ -41,6 +41,8 @@ export interface MyTicket {
 
 export interface CustomerSignUpInput {
   first_name: string;
+  /** Required: auth-cheche refuses a sign-up without a middle name. */
+  middle_name: string;
   last_name: string;
   mobile: string;
   password: string;

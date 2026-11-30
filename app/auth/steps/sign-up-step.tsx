@@ -16,11 +16,13 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { PhoneInput } from "@/components/ui/phone-input";
 
-type Errors = Partial<Record<"firstName" | "lastName" | "phone" | "password" | "agreed", string>>;
+type Errors = Partial<Record<"firstName" | "middleName" | "lastName" | "phone" | "password" | "agreed", string>>;
 
 /** Create a guest Cheche account: details + password, then verify mobile by SMS code. */
 export function SignUpStep({ next, go, challenge, setChallenge }: StepProps) {
   const [firstName, setFirstName] = useState("");
+  // Required: Cheche accounts (auth-cheche) refuse a sign-up without a middle name.
+  const [middleName, setMiddleName] = useState("");
   const [lastName, setLastName] = useState("");
   // Filled in when sign-in found no account for this number and sent the person here.
   const [phone, setPhone] = useState(() => (challenge?.mobile ? groupPhone(challenge.mobile) : ""));
@@ -31,6 +33,7 @@ export function SignUpStep({ next, go, challenge, setChallenge }: StepProps) {
   const [loading, setLoading] = useState(false);
   const ids = {
     firstName: useId(),
+    middleName: useId(),
     lastName: useId(),
     phone: useId(),
     password: useId(),
@@ -40,6 +43,7 @@ export function SignUpStep({ next, go, challenge, setChallenge }: StepProps) {
     e.preventDefault();
     const errs: Errors = {
       firstName: firstName.trim() ? undefined : "Enter your first name.",
+      middleName: middleName.trim() ? undefined : "Enter your middle name (your father's name).",
       lastName: lastName.trim() ? undefined : "Enter your last name.",
       phone: validatePhone(phone),
       password: password.trim() ? undefined : "Choose a password.",
@@ -54,6 +58,7 @@ export function SignUpStep({ next, go, challenge, setChallenge }: StepProps) {
     try {
       await attendeeAuth.signUp({
         first_name: firstName.trim(),
+        middle_name: middleName.trim(),
         last_name: lastName.trim(),
         mobile: e164,
         password,
@@ -122,16 +127,25 @@ export function SignUpStep({ next, go, challenge, setChallenge }: StepProps) {
               autoFocus
             />
           </Field>
-          <Field label="Last name" htmlFor={ids.lastName} required error={errors.lastName}>
+          <Field label="Middle name" htmlFor={ids.middleName} required error={errors.middleName} hint="Your father's name.">
             <Input
-              id={ids.lastName}
-              autoComplete="family-name"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              error={Boolean(errors.lastName)}
+              id={ids.middleName}
+              autoComplete="additional-name"
+              value={middleName}
+              onChange={(e) => setMiddleName(e.target.value)}
+              error={Boolean(errors.middleName)}
             />
           </Field>
         </div>
+        <Field label="Last name" htmlFor={ids.lastName} required error={errors.lastName}>
+          <Input
+            id={ids.lastName}
+            autoComplete="family-name"
+            value={lastName}
+            onChange={(e) => setLastName(e.target.value)}
+            error={Boolean(errors.lastName)}
+          />
+        </Field>
         <Field label="Mobile number" htmlFor={ids.phone} required error={errors.phone} hint="We'll text a code to verify it.">
           <PhoneInput id={ids.phone} value={phone} onValueChange={setPhone} error={Boolean(errors.phone)} />
         </Field>
