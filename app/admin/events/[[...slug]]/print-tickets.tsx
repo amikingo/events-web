@@ -39,6 +39,8 @@ import type { Appearance, PaperChoice, PictureMeasures, PlacedTicket, PresetId, 
 import { TICKET_DESIGNS, renderBadgeTicket, renderStubTicket, renderTicketPicture, renderWristbandTicket } from "@/lib/ticket-image";
 import type { DrawnTicket, StandardDesign, TicketDesign, TicketImageData } from "@/lib/ticket-image";
 import type { TicketLook } from "@/lib/ticket-look";
+import { DOTS_PER_MM, toPrinterCanvas } from "@/lib/thermal-printer";
+import { MobilePrinterCard } from "./mobile-printer-card";
 
 /** One ticket to put on paper: always its own issued code, and the price stored on it (a batch's face value). */
 export interface PrintableTicket {
@@ -277,6 +279,30 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
   const from = Math.min(Math.max(1, Math.floor(numberOr(range.from, 1))), Math.max(1, tickets.length));
   const to = Math.min(Math.max(from, Math.floor(numberOr(range.to, tickets.length))), tickets.length);
   const chosen = tickets.slice(from - 1, to);
+
+  /**
+   * One ticket of this run for a mobile printer `dots` wide, black and white: the compact stub drawn at the printer's
+   * width (crisp, in the ticket's proportions), or the chosen design scaled to it and dithered. The QR's printed size
+   * comes back in mm (the printer prints 8 dots per mm).
+   */
+  async function renderForPrinter(index: number, dots: number): Promise<{ canvas: HTMLCanvasElement; qrMm: number }> {
+    const ticket = chosen[index];
+    if (!ticket || !settings) throw new Error("Nothing to print.");
+    const data = await dataFor(ticket);
+    if (settings.appearance === "stub") {
+      const height = Math.max(1, Math.round((dots * settings.ticket.height) / settings.ticket.width));
+      const drawn = await renderStubTicket(data, { width: dots, height }, { monochrome: true });
+      const bitmap = await createImageBitmap(drawn.blob);
+      const canvas = toPrinterCanvas(bitmap, dots, false);
+      bitmap.close();
+      return { canvas, qrMm: Math.round((drawn.qrSide / DOTS_PER_MM) * 10) / 10 };
+    }
+    const drawn = await renderTicketPicture(data, design);
+    const bitmap = await createImageBitmap(drawn.blob);
+    const canvas = toPrinterCanvas(bitmap, dots, true);
+    bitmap.close();
+    return { canvas, qrMm: Math.round(((drawn.qrSide * dots) / drawn.width / DOTS_PER_MM) * 10) / 10 };
+  }
 
   const sheet = settings ? layout(settings, chosen.length) : null;
   const sizeProblem = settings ? ticketSizeProblem(settings.ticket) : null;
@@ -694,6 +720,17 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
                 </div>
               </div>
             </Card>
+
+            {/* Straight to a mobile thermal printer: the compact stub or a full design (not wristbands or badges). */}
+            {settings && (settings.appearance === "stub" || settings.appearance === "artwork") && (
+              <MobilePrinterCard
+                count={chosen.length}
+                firstNumber={from}
+                render={renderForPrinter}
+                renderKey={JSON.stringify([settings.appearance, settings.ticket, design, look?.color, look?.showGuest, look?.showVenue, designShowsPrice && showPrice, from, to])}
+                problem={sizeProblem}
+              />
+            )}
           </div>
         </div>
       )}
