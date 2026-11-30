@@ -149,6 +149,35 @@ function EventsView({ organizationId }: { organizationId: string }) {
     }).data ?? [];
   // The organization's timezone: new events' times are typed in it.
   const organization = useQuery({ queryKey: organizationQk.detail(organizationId), queryFn: ({ signal }) => getOrganization(organizationId, signal) }).data;
+  // The public event page: this site's own address (localhost, the test server or the live domain), then
+  // /events/{organizer}/{web address}. It opens once the event has been published.
+  const [siteOrigin] = useState(() => (typeof window === "undefined" ? "" : window.location.origin));
+  const publicUrl = (e: StaffEvent) => (organization?.slug && e.published_at && siteOrigin ? `${siteOrigin}/events/${organization.slug}/${e.slug}` : null);
+  /** Copy, open and share the public link: for published events, for any staff member who can see the event. */
+  const linkItems = (e: StaffEvent) => {
+    const url = publicUrl(e);
+    if (!url) return [];
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Public link copied", { body: "Paste it into a post, a message or an email." });
+      } catch {
+        toast.error("Couldn't copy the link", { body: `Your browser didn't allow it. The link is ${url}` });
+      }
+    };
+    return [
+      { label: "Copy public link", onClick: () => void copy() },
+      { label: "Open public page", onClick: () => window.open(url, "_blank", "noopener") },
+      {
+        label: "Share",
+        onClick: () => {
+          // Phones open their share sheet (Telegram, WhatsApp, Facebook…); elsewhere the link is copied.
+          if (typeof navigator.share === "function") void navigator.share({ title: e.name, url }).catch(() => undefined);
+          else void copy();
+        },
+      },
+    ];
+  };
   const orgTimeZone = organization?.timezone ?? FALLBACK_TIMEZONE;
 
   /**
@@ -421,8 +450,9 @@ function EventsView({ organizationId }: { organizationId: string }) {
           can("create", MODULE_CODES.REGISTRATIONS) && batchBlockedReason(e, Date.now()) === null
             ? [{ label: "Print tickets", onClick: () => go(newBatchPath(e.id)) }]
             : [];
-        if (!canUpdate) return print.length ? { ...base, secondary: print[0] } : base;
-        if (!isEditable(e)) return { ...base, secondary: design };
+        const links = linkItems(e);
+        if (!canUpdate) return { ...base, ...(print.length ? { secondary: print[0] } : {}), ...(links.length ? { menu: links } : {}) };
+        if (!isEditable(e)) return { ...base, secondary: design, ...(links.length ? { menu: links } : {}) };
         if (e.status === "DRAFT") {
           return {
             ...base,
@@ -431,7 +461,7 @@ function EventsView({ organizationId }: { organizationId: string }) {
               onClick: () => setPublishTarget(e),
             },
             secondary: edit,
-            menu: [design, ...print, cancelItem],
+            menu: [design, ...links, ...print, cancelItem],
           };
         }
         return {
@@ -439,6 +469,7 @@ function EventsView({ organizationId }: { organizationId: string }) {
           primary: edit,
           secondary: design,
           menu: [
+            ...links,
             ...print,
             { label: "Reschedule", onClick: () => setRescheduleTarget(e) },
             {
@@ -471,7 +502,7 @@ function EventsView({ organizationId }: { organizationId: string }) {
               { label: "Venue", value: venueName(e.venue_id) },
               { label: "Client", value: clientName(e.customer_account_id) },
               { label: "Category", value: e.category ?? "None" },
-              { label: "Web address", value: e.slug },
+              { label: "Public link", value: publicUrl(e) ?? `…/${e.slug} (works once published)` },
             ]}
           />
         </div>
@@ -571,7 +602,7 @@ function EventsView({ organizationId }: { organizationId: string }) {
               single
               items={[
                 { label: "Status", value: statusPill(e) },
-                { label: "Web address", value: e.slug },
+                { label: "Public link", value: publicUrl(e) ?? `…/${e.slug} (works once published)` },
                 { label: "First published", value: e.published_at ? formatDate(e.published_at) : "Not yet" },
                 { label: "Event ID", value: e.id },
               ]}
