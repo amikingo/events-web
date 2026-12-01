@@ -1,3 +1,4 @@
+import type { ApplicationListParams } from "@/lib/api/organizer-applications";
 import type { BranchListParams } from "@/lib/api/branches";
 import type { ClientListParams } from "@/lib/api/clients";
 import type { EventListParams } from "@/lib/api/events";
@@ -29,6 +30,15 @@ export const organizationQk = {
   detail: (organizationId: string) => ["organizations", "detail", organizationId] as const,
 };
 
+export const organizerApplicationQk = {
+  all: () => ["organizer-applications"] as const,
+  lists: () => ["organizer-applications", "list"] as const,
+  list: (params: ApplicationListParams) => ["organizer-applications", "list", params] as const,
+  /** The ones waiting for a decision, asked for again and again by the bell. */
+  waiting: () => ["organizer-applications", "waiting"] as const,
+  detail: (applicationId: string) => ["organizer-applications", "detail", applicationId] as const,
+};
+
 export const branchQk = {
   all: (organizationId: string) => ["branches", organizationId] as const,
   list: (organizationId: string, params: BranchListParams) => ["branches", organizationId, "list", params] as const,
@@ -56,6 +66,7 @@ export const clientQk = {
 export const eventQk = {
   all: (organizationId: string) => ["events", organizationId] as const,
   list: (organizationId: string, params: EventListParams) => ["events", organizationId, "list", params] as const,
+  everyone: (organizationId: string) => ["events", organizationId, "everyone"] as const,
   detail: (organizationId: string, eventId: string) => ["events", organizationId, "detail", eventId] as const,
   tickets: (organizationId: string, eventId: string) => ["events", organizationId, "tickets", eventId] as const,
 };

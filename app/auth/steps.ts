@@ -1,6 +1,6 @@
 /** Every screen of the single auth page at /auth. Plain data, so it can be read from server and client code alike. */
-export type Step = "sign-in" | "code" | "sign-up" | "forgot" | "reset" | "two-step";
-export const STEPS: readonly Step[] = ["sign-in", "code", "sign-up", "forgot", "reset", "two-step"];
+export type Step = "sign-in" | "code" | "sign-up" | "organizer" | "forgot" | "reset" | "two-step";
+export const STEPS: readonly Step[] = ["sign-in", "code", "sign-up", "organizer", "forgot", "reset", "two-step"];
 
 /** The step named by `?step=`, or the first screen when it is missing or unknown. */
 export function stepFromParam(value: string | null | undefined): Step {

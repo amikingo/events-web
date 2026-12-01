@@ -52,6 +52,10 @@ export function AbilityProvider({ children }: { children: ReactNode }) {
       if (pathname === "/admin/platform/staff" || pathname.startsWith("/admin/platform/staff/")) {
         return isPlatform && canViewModule(MODULE_CODES.USER_ROLES);
       }
+      // Platform staff approve new organizers.
+      if (pathname === "/admin/organizer-applications" || pathname.startsWith("/admin/organizer-applications/")) {
+        return isPlatform && canViewModule(MODULE_CODES.ORGANIZATIONS);
+      }
       if (pathname === "/admin/branches/new") {
         return canViewModule(MODULE_CODES.BRANCHES) || ability.can("create", MODULE_CODES.BRANCHES);
       }

@@ -8,6 +8,7 @@ import { guestAuthMessage } from "@/lib/api/errors";
 import { attendeeAuth } from "@/app/auth/attendee/attendee-auth-service";
 import { AuthCard, StepLink, safeNext } from "@/app/auth/shared";
 import type { StepProps } from "@/app/auth/shared";
+import { AccountTypeSwitch } from "@/components/marketplace/organizer/account-type-switch";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ErrorBanner } from "@/components/ui/error-banner";
@@ -95,6 +96,7 @@ export function SignUpStep({ next, go, challenge, setChallenge }: StepProps) {
       }
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <AccountTypeSwitch value="attendee" go={go} />
         {failure && (
           <ErrorBanner>
             {failure.message}

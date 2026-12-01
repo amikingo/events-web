@@ -17,6 +17,7 @@ import { BuildingIcon, PlusIcon, ScheduleIcon } from "@/components/ui/icons";
 import { Pill } from "@/components/ui/pill";
 import { RecordHeading, RecordKv, RecordRailCard } from "@/components/ui/record-view";
 import { RecordWorkspace, parseRecordPath, recordPath } from "@/components/ui/record-workspace";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusPill } from "@/components/ui/status-pill";
 import { Table } from "@/components/ui/table";
 import type { ColumnDef } from "@/components/ui/table";
@@ -33,6 +34,7 @@ import { formatDate, formatNumber } from "@/lib/format";
 import { clientQk, eventQk, organizationQk, registrationQk, venueQk } from "@/lib/query-keys";
 import { formatDateShort, formatMomentFull, formatMomentShort } from "@/lib/ethiopian-datetime";
 import { EventForm } from "./event-form";
+import { EventsCalendar } from "./events-calendar";
 import { CancelEventDialog, RescheduleDialog } from "./event-schedule";
 import { CoverTab, TicketTypesTab, isEditable } from "./event-tabs";
 import { DoorScreen } from "./door";
@@ -128,7 +130,9 @@ function EventsView({ organizationId }: { organizationId: string }) {
   });
 
   // A record opened by link may not be on the current page: load it on its own.
-  const openId = location.mode === "page" || location.mode === "edit" ? String(location.id) : null;
+  // /events/calendar is the month view, not an event called "calendar".
+  const onCalendar = pathname === `${BASE}/calendar`;
+  const openId = !onCalendar && (location.mode === "page" || location.mode === "edit") ? String(location.id) : null;
   const onPage = list.data?.data.some((e) => e.id === openId) ?? false;
   const detail = useQuery({
     queryKey: eventQk.detail(organizationId, openId ?? ""),
@@ -217,6 +221,38 @@ function EventsView({ organizationId }: { organizationId: string }) {
     onError: (error, { status }) =>
       toast.error(status === "PUBLISHED" ? "Couldn't publish the event" : "Couldn't change the event", { body: describeApiError(error, "event") }),
   });
+
+  const viewSwitch = (
+    <SegmentedControl
+      aria-label="View"
+      options={[
+        { value: "list", label: "List" },
+        { value: "calendar", label: "Calendar" },
+      ]}
+      value={onCalendar ? "calendar" : "list"}
+      onValueChange={(view) => go(view === "calendar" ? `${BASE}/calendar` : BASE)}
+    />
+  );
+
+  if (onCalendar) {
+    return (
+      <EventsCalendar
+        organizationId={organizationId}
+        timeZone={organization?.timezone ?? FALLBACK_TIMEZONE}
+        venueName={(id) => (id ? (venues.find((v) => v.id === id)?.name ?? "A venue") : "No venue yet")}
+        onOpen={(id) => go(`${BASE}/${id}`)}
+        viewSwitch={viewSwitch}
+        actions={
+          <Can I="create" a={MODULE}>
+            <Button onClick={() => go(`${BASE}/new`)}>
+              <PlusIcon className="size-4" />
+              New event
+            </Button>
+          </Can>
+        }
+      />
+    );
+  }
 
   if (list.isError) {
     return (
@@ -421,6 +457,7 @@ function EventsView({ organizationId }: { organizationId: string }) {
           }
           toolbarActions={
             <>
+              {viewSwitch}
               <Button variant="secondary" onClick={() => go("/admin/venues")}>
                 <BuildingIcon className="size-4" />
                 Venues

@@ -82,6 +82,7 @@ export function SiteFooter() {
         { href: "/account", label: "Account settings" },
         { href: "/auth", label: "Sign in" },
         { href: "/auth?step=sign-up", label: "Create an account" },
+        { href: "/auth?step=organizer", label: "Become an organizer" },
       ],
     },
   ];
