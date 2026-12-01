@@ -110,7 +110,10 @@ export interface PriceWindow {
   id: string;
   starts_at: string;
   ends_at: string | null;
+  /** What the window costs right now (worked out from `percent` when it has one). */
   price: string;
+  /** A percentage of the regular price (−100 to +500), or null for an exact price. */
+  percent: number | null;
 }
 
 export interface TicketType {
@@ -146,7 +149,8 @@ export interface TicketTypeInput {
   price?: string;
   audience?: TicketAudience;
   /** Phase 11: the whole schedule (it replaces the old one; `[]` clears it, leaving it out keeps it). Up to 20. */
-  price_windows?: { starts_at: string; ends_at?: string; price: string }[];
+  /** Each window has an exact `price` or a `percent` of the regular price, never both. */
+  price_windows?: ({ starts_at: string; ends_at?: string } & ({ price: string } | { percent: number }))[];
 }
 
 const base = (organizationId: string) => `/v1/organizations/${organizationId}/events`;

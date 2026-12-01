@@ -149,6 +149,7 @@ function BatchPrint({ event, batchId, onBack }: { event: StaffEvent; batchId: st
         name: data.event.name,
         organizerName: data.event.organization.name,
         startsAt: data.event.starts_at,
+        doorsOpenAt: data.event.doors_open_at,
         timeZone: data.event.timezone,
         venue,
         coverUrl: event.cover ? assetUrl(event.cover.url) : null,

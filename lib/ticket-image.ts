@@ -131,6 +131,8 @@ export interface TicketImageData {
   /** Paper formats (wristband): the ticket type's name alone, and its price when shown (null when hidden or free). */
   typeName?: string;
   priceLabel?: string | null;
+  /** The door time when it differs from the start ("Doors open 1:30 PM"); null or left out when it doesn't. */
+  doorsShort?: string | null;
 }
 
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -769,71 +771,115 @@ export async function renderTicketImage(data: TicketImageData, design: TicketDes
 }
 
 /**
- * The compact paper stub (printed tickets): drawn at exactly `size` pixels, any proportion. White paper, a stripe in
- * the design's colour, the QR on its white square with the code under it, and beside it (below it on a tall stub) the
- * event, the short date, the ticket type (with its price when shown), the venue and guest when shown, and the organizer.
- * The QR is always square and never cropped; the text shrinks with the stub.
+ * The compact paper stub (printed tickets, receipt rolls, the mobile printer), drawn at exactly `size` pixels, in the
+ * layout decided on 1 December 2026: the event name and ticket type easy to spot, the date and door time underneath,
+ * then the QR in its own white space with the 8-character code below it and "Scan for ticket details.". Solid ink
+ * throughout (thermal printers print grey faint or broken). Tall stubs stack it all, centred; wide ones (pocket) put the
+ * QR block on the left. The QR is always square and never cropped.
  */
 export async function renderStubTicket(data: TicketImageData, size: { width: number; height: number }, options: { monochrome?: boolean } = {}): Promise<DrawnTicket> {
   const s = await stage({ ...data, coverUrl: null, photo: null }, size);
   const { ctx, colors } = s;
-  // Black and white (thermal receipt printers): the accent becomes ink and the colour stripe is left out.
+  // Black and white (thermal receipt printers): the design's colour becomes ink.
   if (options.monochrome) colors.accent = colors.ink;
   const W = size.width;
   const H = size.height;
   const tall = H > W * 1.15;
-  const short = Math.min(W, H);
-  const pad = Math.round(short * 0.07);
+  const unit = tall ? W : H;
+  const pad = Math.round(Math.min(W, H) * 0.06);
   ctx.fillStyle = colors.paper;
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = colors.accent;
-  if (!options.monochrome) {
-    if (tall) ctx.fillRect(0, 0, W, Math.max(6, pad * 0.45));
-    else ctx.fillRect(0, 0, Math.max(6, pad * 0.45), H);
-  }
 
-  // The QR block: the QR, its white plate (18 px each side) and the code under it (36 px gap plus the code).
-  const codePx = Math.max(14, short * 0.075);
-  const block = (side: number) => side + 36 + codePx + 18;
-  const lines = [data.eventName, data.whenShort, data.ticketType, data.venue, data.guest].filter(Boolean).length;
-  let side: number;
-  let cx: number;
-  let top: number;
-  let textX: number;
-  let textY: number;
-  let textW: number;
+  const type = data.typeName ?? data.ticketType;
+  const mono = (px: number) => `700 ${px}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  const label = "Scan for ticket details.";
+
+  /** Text from `y` (first baseline) down, wrapped to `max` lines in `width`, left-aligned at `x` or centred on `x`. */
+  const write = (value: string, x: number, y: number, o: { width: number; px: number; weight: number; max?: number; color?: string; centre?: boolean }) => {
+    s.font(o.weight, o.px);
+    ctx.fillStyle = o.color ?? colors.ink;
+    ctx.textAlign = o.centre ? "center" : "left";
+    let at = y;
+    for (const line of s.wrap(ctx, value, o.width, o.max ?? 1)) {
+      ctx.fillText(line, x, at);
+      at += o.px * 1.22;
+    }
+    ctx.textAlign = "left";
+    return at;
+  };
+  const rule = (x1: number, x2: number, y: number) => {
+    ctx.strokeStyle = colors.ink;
+    ctx.lineWidth = Math.max(2, unit * 0.004);
+    ctx.setLineDash([unit * 0.018, unit * 0.012]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y);
+    ctx.lineTo(x2, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  /** The QR (its own white quiet zone is part of the picture), the code under it and the label: returns the bottom. */
+  const qrBlock = (cx: number, top: number, side: number, codePx: number, labelPx: number) => {
+    ctx.fillStyle = colors.paper;
+    ctx.fillRect(cx - side / 2, top, side, side);
+    if (s.qrImage) ctx.drawImage(s.qrImage, cx - side / 2, top, side, side);
+    s.noteQr(side);
+    let y = top + side + codePx * 1.1;
+    ctx.font = mono(codePx);
+    ctx.fillStyle = colors.ink;
+    ctx.textAlign = "center";
+    ctx.fillText(data.code, cx, y);
+    y += labelPx * 1.5;
+    s.font(600, labelPx);
+    ctx.fillText(label, cx, y);
+    ctx.textAlign = "left";
+    return y;
+  };
+
   if (tall) {
-    // QR on top, text below.
-    side = Math.min(W - pad * 2 - 36, H * 0.5 - codePx - 54);
-    cx = W / 2;
-    top = pad + 18 + Math.max(6, pad * 0.45);
-    textX = pad;
-    textY = top + block(side) + pad * 0.8;
-    textW = W - pad * 2;
+    const textW = W - pad * 2;
+    const cx = W / 2;
+    let y = pad + unit * 0.08;
+    // 1. The event name and the ticket type, easy to spot.
+    y = write(data.eventName, cx, y, { width: textW, px: unit * 0.075, weight: 800, max: 3, centre: true });
+    y = write(type, cx, y + unit * 0.02, { width: textW, px: unit * 0.068, weight: 800, max: 2, centre: true, color: colors.accent });
+    if (data.priceLabel) y = write(data.priceLabel, cx, y, { width: textW, px: unit * 0.05, weight: 700, centre: true });
+    if (data.guest) y = write(data.guest, cx, y, { width: textW, px: unit * 0.05, weight: 700, centre: true });
+    // 2. The date and door time underneath, then the venue.
+    y = write(data.whenShort, cx, y + unit * 0.02, { width: textW, px: unit * 0.045, weight: 600, max: 2, centre: true });
+    if (data.doorsShort) y = write(data.doorsShort, cx, y, { width: textW, px: unit * 0.045, weight: 600, centre: true });
+    if (data.venue) y = write(data.venue, cx, y, { width: textW, px: unit * 0.042, weight: 500, max: 2, centre: true });
+    rule(pad, W - pad, y - unit * 0.01);
+    // 3. The QR in its own space, as large as the room left allows, with the code and the label under it.
+    const codePx = unit * 0.075;
+    const labelPx = unit * 0.042;
+    const footPx = unit * 0.036;
+    const room = H - (y + unit * 0.03) - (codePx * 1.1 + labelPx * 1.5 + footPx * 2.2 + pad);
+    const side = Math.max(1, Math.min(W - pad * 2, room));
+    const bottom = qrBlock(cx, y + unit * 0.03, side, codePx, labelPx);
+    write(data.organizerName, cx, Math.min(H - pad * 0.6, bottom + footPx * 1.9), { width: textW, px: footPx, weight: 600, centre: true });
   } else {
-    side = Math.min(H - pad * 2 - 36 - codePx - 18, W * 0.42);
-    cx = pad * 1.2 + 18 + side / 2;
-    top = (H - (side + 36 + codePx)) / 2;
-    textX = cx + side / 2 + 18 + pad;
-    textW = W - textX - pad;
-    textY = 0;
+    // Wide (pocket): the QR block on the left, the text on the right.
+    const codePx = unit * 0.085;
+    const labelPx = unit * 0.05;
+    const side = Math.max(1, Math.min(H - pad * 2 - codePx * 1.1 - labelPx * 1.5, W * 0.4));
+    const blockW = Math.max(side, (() => {
+      ctx.font = mono(codePx);
+      return ctx.measureText(data.code).width;
+    })());
+    const cx = pad + blockW / 2;
+    qrBlock(cx, (H - (side + codePx * 1.1 + labelPx * 1.5)) / 2, side, codePx, labelPx);
+    const x = pad * 2 + blockW;
+    const textW = W - x - pad;
+    let y = pad + unit * 0.1;
+    y = write(data.eventName, x, y, { width: textW, px: unit * 0.1, weight: 800, max: 2 });
+    y = write(type, x, y + unit * 0.02, { width: textW, px: unit * 0.09, weight: 800, max: 1, color: colors.accent });
+    if (data.priceLabel) y = write(data.priceLabel, x, y, { width: textW, px: unit * 0.065, weight: 700 });
+    if (data.guest) y = write(data.guest, x, y, { width: textW, px: unit * 0.065, weight: 700 });
+    y = write(data.whenShort, x, y + unit * 0.02, { width: textW, px: unit * 0.06, weight: 600 });
+    if (data.doorsShort) y = write(data.doorsShort, x, y, { width: textW, px: unit * 0.06, weight: 600 });
+    if (data.venue) y = write(data.venue, x, y, { width: textW, px: unit * 0.056, weight: 500 });
+    write(data.organizerName, x, Math.min(H - pad, y + unit * 0.04), { width: textW, px: unit * 0.05, weight: 600 });
   }
-  s.scan(cx, top, Math.max(1, side), colors.ink, codePx);
-
-  const unit = tall ? W : H;
-  const namePx = unit * (tall ? 0.075 : 0.1);
-  const linePx = unit * (tall ? 0.055 : 0.07);
-  const smallPx = unit * (tall ? 0.045 : 0.058);
-  // Room the text needs, so it's centred beside the QR on a wide stub.
-  const textHeight = namePx * 2.3 + (linePx + 12) * Math.max(1, lines - 1) + smallPx + 24;
-  let y = tall ? textY + namePx : Math.max(pad + namePx, (H - textHeight) / 2 + namePx);
-  y = s.text(data.eventName, textX, y, { width: textW, max: 2, px: namePx, weight: 700, color: colors.ink, gap: namePx * 0.2 });
-  y = s.text(data.whenShort, textX, y + linePx * 0.2, { width: textW, px: linePx, weight: 500, color: colors.ink, alpha: 0.75 });
-  if (data.venue) y = s.text(data.venue, textX, y, { width: textW, px: linePx, weight: 500, color: colors.ink, alpha: 0.6 });
-  s.pill(textX, y - linePx * 0.4, linePx, textW);
-  y += linePx * 2.2;
-  if (data.guest) y = s.text(data.guest, textX, y, { width: textW, px: linePx, weight: 600, color: colors.ink });
-  s.text(data.organizerName, textX, Math.min(H - pad, y + smallPx * 0.6), { width: textW, px: smallPx, weight: 500, color: colors.ink, alpha: 0.5 });
   return { blob: await toPng(s.canvas), width: W, height: H, qrSide: s.qrSide() };
 }
 

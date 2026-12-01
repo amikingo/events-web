@@ -2,6 +2,7 @@
 
 import jsQR from "jsqr";
 import { useEffect, useRef, useState } from "react";
+import { codeFromScan } from "@/lib/ticket-link";
 
 /** The browser's own barcode reader (Chrome, Android). iPhones don't have it: jsQR reads the frames there. */
 interface BarcodeDetectorLike {
@@ -55,7 +56,9 @@ export function useQrScanner(onCode: (code: string) => void) {
         return;
       }
       if (!text) return;
-      const code = text.toUpperCase().replace(/\s+/g, "");
+      // A ticket's QR holds a link to its page (older tickets: the code alone). Only the code goes on; others are skipped.
+      const code = codeFromScan(text);
+      if (!code) return;
       const now = Date.now();
       if (lastSeen.current && lastSeen.current.code === code && now - lastSeen.current.at < SAME_CODE_MS) return;
       lastSeen.current = { code, at: now };

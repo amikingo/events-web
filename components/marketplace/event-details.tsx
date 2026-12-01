@@ -14,6 +14,7 @@ import { CalendarIcon, CheckThinIcon, ClockIcon, MapPinIcon, MonitorIcon, StarIc
 import { Pill } from "../ui/pill";
 import { LeafletMap } from "../ui/location-map-leaflet";
 import { Tab, TabList, TabPanel, Tabs } from "../ui/tabs";
+import { EventPageCountdown } from "./event-countdown";
 import { EventCover } from "./event-cover";
 import { EventStatusBadge } from "./event-status-badge";
 import { Container } from "./section";
@@ -91,6 +92,13 @@ export function EventHero({ event, venue, city, categoryName, now }: { event: Ev
                 </li>
               )}
             </ul>
+            {/* The attendee countdown: ticking tiles on a frosted panel before the start, one line after. */}
+            <EventPageCountdown
+              now={now}
+              schedule={{ cancelled: event.lifecycle === "cancelled", startsAt: event.startsAt, endsAt: event.endsAt, doorsOpenAt: event.doorsOpenAt ?? null }}
+              className="mt-4 type-body"
+              panelClassName="mt-5 w-fit rounded-lg border border-border bg-surface/70 p-4 backdrop-blur"
+            />
           </div>
           <div className="flex flex-none items-center gap-2">
             <ShareButton title={event.title} />

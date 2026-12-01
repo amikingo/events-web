@@ -8,6 +8,7 @@ import { SelectCard } from "@/components/ui/select-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TICKET_DESIGNS, TICKET_SIZE, renderTicketImage } from "@/lib/ticket-image";
 import type { TicketDesign, TicketImageData } from "@/lib/ticket-image";
+import { ticketQrValue } from "@/lib/ticket-link";
 
 /** The ready-made designs, then the organizer's own artwork. */
 export const LAYOUTS: readonly { value: TicketDesign; label: string }[] = [...TICKET_DESIGNS, { value: "custom", label: "Custom" }];
@@ -46,7 +47,7 @@ export function useTicketPictures(ticket: Omit<TicketImageData, "qr">, layouts: 
     const timer = window.setTimeout(async () => {
       try {
         const data = JSON.parse(key) as Omit<TicketImageData, "qr">;
-        const qr = await QRCode.toDataURL(data.code, { width: 480, margin: 2, errorCorrectionLevel: "M", color: { dark: "#000000", light: "#ffffff" } });
+        const qr = await QRCode.toDataURL(ticketQrValue(data.code), { width: 480, margin: 2, errorCorrectionLevel: "M", color: { dark: "#000000", light: "#ffffff" } });
         for (const design of wanted.split(",") as TicketDesign[]) {
           // Custom can only be drawn once there is artwork.
           if (design === "custom" && !data.artwork) continue;

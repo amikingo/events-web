@@ -10,30 +10,48 @@ import { Note } from "@/components/ui/note";
 import { TextLink } from "@/components/ui/text-link";
 import type { PriceWindow, TicketTypeInput } from "@/lib/api/events";
 import { formatMomentShort } from "@/lib/ethiopian-datetime";
-import { PRICE_PATTERN, formatPrice, isFreePrice } from "@/lib/price";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { PRICE_PATTERN, formatPrice, isFreePrice, priceFromPercent } from "@/lib/price";
 import { isoToZonedLocal, zonedLocalToIso } from "@/lib/timezone";
 
-/** One scheduled price as typed: wall-clock times in the event's timezone. */
+/** One scheduled price as typed: wall-clock times in the event's timezone; an exact price or a percent of the regular. */
 export interface WindowRow {
   key: string;
   startsAt: string;
   endsAt: string;
+  mode: "price" | "percent";
   price: string;
+  /** As typed: "40", "-20", "12.5". */
+  percent: string;
 }
+
+/** A percent as typed: −100 to 500, at most one decimal. */
+const PERCENT_PATTERN = /^-?\d{1,3}(\.\d)?$/;
+const percentOk = (value: string) => PERCENT_PATTERN.test(value.trim()) && Number(value) >= -100 && Number(value) <= 500;
+
+/** What a row costs with this regular price (a percent worked out as the API does), or null while it's incomplete. */
+export function rowPrice(r: WindowRow, regular: string): string | null {
+  if (r.mode === "percent") return percentOk(r.percent) ? priceFromPercent(regular, Number(r.percent)) : null;
+  return PRICE_PATTERN.test(r.price.trim()) ? r.price.trim() : null;
+}
+
+const signed = (percent: string) => `${Number(percent) > 0 ? "+" : ""}${Number(percent)}%`;
 export type RowErrors = Record<string, { startsAt?: string; endsAt?: string; price?: string; row?: string }>;
 
 export const MAX_WINDOWS = 20;
 /** Room for the "Hour" placeholder in each time box (as on the event form). Placement only. */
 const TIME_FIT = "[&_[role=group]>*]:w-[92px]";
 
-export const newRow = (): WindowRow => ({ key: crypto.randomUUID(), startsAt: "", endsAt: "", price: "" });
+export const newRow = (): WindowRow => ({ key: crypto.randomUUID(), startsAt: "", endsAt: "", mode: "price", price: "", percent: "" });
 
 export const rowsFrom = (windows: PriceWindow[], timeZone: string): WindowRow[] =>
   windows.map((w) => ({
     key: w.id,
     startsAt: isoToZonedLocal(w.starts_at, timeZone),
     endsAt: isoToZonedLocal(w.ends_at, timeZone),
-    price: w.price.replace(/\.00$/, ""),
+    mode: w.percent === null || w.percent === undefined ? ("price" as const) : ("percent" as const),
+    price: w.percent === null || w.percent === undefined ? w.price.replace(/\.00$/, "") : "",
+    percent: w.percent === null || w.percent === undefined ? "" : String(w.percent),
   }));
 
 /** By start, rows without one last (they're still being typed). */
@@ -45,7 +63,10 @@ export function checkRows(rows: WindowRow[]): RowErrors {
   const set = (key: string, patch: RowErrors[string]) => (errors[key] = { ...errors[key], ...patch });
   for (const r of rows) {
     if (!r.startsAt) set(r.key, { startsAt: "Pick when this price starts." });
-    if (!r.price.trim()) set(r.key, { price: "Enter an amount, or 0 for free." });
+    if (r.mode === "percent") {
+      if (!r.percent.trim()) set(r.key, { price: "Enter a percent, like 40 or -20." });
+      else if (!percentOk(r.percent)) set(r.key, { price: "Enter a percent from -100 to 500, with at most one decimal." });
+    } else if (!r.price.trim()) set(r.key, { price: "Enter an amount, or 0 for free." });
     else if (!PRICE_PATTERN.test(r.price.trim())) set(r.key, { price: "Enter an amount like 500 or 500.50." });
     if (r.startsAt && r.endsAt && r.endsAt <= r.startsAt) set(r.key, { endsAt: "The end must be after the start." });
   }
@@ -63,19 +84,19 @@ export function toWindowsInput(rows: WindowRow[], timeZone: string): NonNullable
   return sortRows(rows).map((r) => ({
     starts_at: zonedLocalToIso(r.startsAt, timeZone)!,
     ...(r.endsAt ? { ends_at: zonedLocalToIso(r.endsAt, timeZone)! } : {}),
-    price: r.price.trim(),
+    ...(r.mode === "percent" ? { percent: Number(r.percent.trim()) } : { price: r.price.trim() }),
   }));
 }
 
 /** The schedule in words, one line per stretch of time: the regular price fills the gaps. */
 function preview(rows: WindowRow[], regular: string, currency: string, timeZone: string): string[] {
-  const complete = sortRows(rows).filter((r) => r.startsAt && PRICE_PATTERN.test(r.price.trim()));
+  const complete = sortRows(rows).filter((r) => r.startsAt && rowPrice(r, regular) !== null);
   if (complete.length === 0 || Object.keys(checkRows(complete)).length > 0) return [];
   const at = (local: string) => formatMomentShort(zonedLocalToIso(local, timeZone)!, timeZone);
   const base = formatPrice(regular || "0", currency);
   const lines = [`Before ${at(complete[0]!.startsAt)}: ${base}`];
   complete.forEach((r, i) => {
-    const price = formatPrice(r.price, currency);
+    const price = `${formatPrice(rowPrice(r, regular)!, currency)}${r.mode === "percent" ? ` (${signed(r.percent)})` : ""}`;
     const next = complete[i + 1];
     if (!r.endsAt) {
       lines.push(`From ${at(r.startsAt)}: ${price}, until you change it`);
@@ -147,17 +168,52 @@ export function PriceWindowsEditor({
                 )}
               </div>
             </div>
-            <Field label="Price" htmlFor={`pw-price-${r.key}`} required error={e.price} hint="0 means free." className="sm:max-w-[240px]">
-              <InputGroup
-                id={`pw-price-${r.key}`}
-                inputMode="decimal"
-                value={r.price}
-                error={!!e.price}
-                onChange={(ev) => update(r.key, { price: ev.target.value.replace(/[^\d.]/g, "") })}
-                suffix={<InputAddon variant="suffix">{currency}</InputAddon>}
-                autoComplete="off"
-              />
-            </Field>
+            <SegmentedControl
+              aria-label={`How scheduled price ${i + 1} is set`}
+              value={r.mode}
+              onValueChange={(v) => update(r.key, { mode: v === "percent" ? "percent" : "price" })}
+              options={[
+                { value: "price", label: "Exact price" },
+                { value: "percent", label: "% of regular" },
+              ]}
+              className="sm:max-w-[320px]"
+            />
+            {r.mode === "percent" ? (
+              <Field
+                label="Percent of the regular price"
+                htmlFor={`pw-percent-${r.key}`}
+                required
+                error={e.price}
+                hint={
+                  rowPrice(r, regularPrice) !== null
+                    ? `${signed(r.percent)} → ${formatPrice(rowPrice(r, regularPrice)!, currency)} now. Follows the regular price, rounded to whole ${currency}.`
+                    : "40 adds 40%, -20 takes 20% off, -100 is free."
+                }
+                className="sm:max-w-[360px]"
+              >
+                <InputGroup
+                  id={`pw-percent-${r.key}`}
+                  inputMode="decimal"
+                  value={r.percent}
+                  error={!!e.price}
+                  onChange={(ev) => update(r.key, { percent: ev.target.value.replace(/[^\d.-]/g, "") })}
+                  suffix={<InputAddon variant="suffix">%</InputAddon>}
+                  autoComplete="off"
+                />
+              </Field>
+            ) : (
+              <Field label="Price" htmlFor={`pw-price-${r.key}`} required error={e.price} hint="0 means free." className="sm:max-w-[240px]">
+                <InputGroup
+                  id={`pw-price-${r.key}`}
+                  inputMode="decimal"
+                  value={r.price}
+                  error={!!e.price}
+                  onChange={(ev) => update(r.key, { price: ev.target.value.replace(/[^\d.]/g, "") })}
+                  suffix={<InputAddon variant="suffix">{currency}</InputAddon>}
+                  autoComplete="off"
+                />
+              </Field>
+            )}
           </div>
         );
       })}

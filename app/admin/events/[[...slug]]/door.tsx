@@ -5,6 +5,7 @@ import jsQR from "jsqr";
 import { ArrowLeft, Camera, CameraOff, CheckCircle2, CircleAlert, CircleX, DoorClosed, DoorOpen, RotateCcw, ScanLine } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { CountdownTiles } from "@/components/countdown-tiles";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { IconTile } from "@/components/ui/icon-tile";
@@ -14,9 +15,11 @@ import { ApiError, assetUrl } from "@/lib/api-client";
 import { checkIn } from "@/lib/api/check-ins";
 import type { CheckIn } from "@/lib/api/check-ins";
 import { describeApiError } from "@/lib/api/errors";
+import { countdownParts } from "@/lib/event-countdown";
 import type { StaffEvent } from "@/lib/api/events";
 import { getRegistrationSummary } from "@/lib/api/registrations";
 import { newIdempotencyKey } from "@/lib/checkout";
+import { codeFromScan } from "@/lib/ticket-link";
 import { formatMomentFull, formatMomentShort } from "@/lib/ethiopian-datetime";
 import { formatNumber } from "@/lib/format";
 import { registrationQk } from "@/lib/query-keys";
@@ -27,8 +30,14 @@ interface BarcodeDetectorLike {
 }
 type BarcodeDetectorCtor = new (options: { formats: string[] }) => BarcodeDetectorLike;
 
-/** A code as the gate reads it: upper case, no spaces. The API accepts either, this keeps the screen tidy. */
-const tidy = (code: string) => code.toUpperCase().replace(/\s+/g, "");
+/** What a camera read or a typed entry is, before anything is sent: the code, or why it isn't a ticket of ours. */
+function readTicket(raw: string): { code: string } | { title: string; detail: string } {
+  const code = codeFromScan(raw);
+  if (code) return { code };
+  return /^https?:\/\//i.test(raw.trim())
+    ? { title: "This QR isn't one of this event's tickets", detail: "It's a link to another website. Ask for the ticket's own QR or its 8-character code." }
+    : { title: "That isn't a ticket code", detail: "A code has 8 letters and numbers, as printed under the QR." };
+}
 /** The same code scanned again within this time is the camera seeing it twice, not a second guest. */
 const SAME_CODE_MS = 4000;
 /** How long an answer covers the camera before scanning carries on. */
@@ -99,8 +108,17 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
 
   const admit = useCallback(
     async (raw: string, retryKey?: string) => {
-      const code = tidy(raw);
-      if (!code || busyRef.current) return;
+      if (!raw.trim() || busyRef.current) return;
+      // A ticket's QR holds a link to its page (or, on older tickets, the code alone): only the code is sent.
+      const read = readTicket(raw);
+      if (!("code" in read)) {
+        const refused: Outcome = { kind: "refused", code: raw.trim().slice(0, 40), ...read };
+        setOutcome(refused);
+        setRecent((list) => [{ outcome: refused, at: Date.now() }, ...list].slice(0, 8));
+        if (typeof navigator.vibrate === "function") navigator.vibrate([60, 60, 60]);
+        return;
+      }
+      const code = read.code;
       busyRef.current = true;
       setBusy(true);
       const key = retryKey ?? newIdempotencyKey();
@@ -151,11 +169,12 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
         return;
       }
       if (!text) return;
-      const code = tidy(text);
+      // The same ticket seen twice in a row is the camera, not a second guest (a link and its code count as one).
+      const code = codeFromScan(text) ?? text.trim();
       const now = Date.now();
       if (lastSeen.current && lastSeen.current.code === code && now - lastSeen.current.at < SAME_CODE_MS) return;
       lastSeen.current = { code, at: now };
-      void admit(code);
+      void admit(text);
     }, SCAN_EVERY_MS);
     return () => window.clearInterval(timer);
   }, [camera, admit]);
@@ -215,17 +234,7 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
           ? { title: "The event has ended", detail: "Tickets can't be used any more." }
           : null;
   /** What's left until the doors open, in days, hours, minutes and seconds (days only while there are some). */
-  const opensIn = (() => {
-    if (!opensAt || phase !== "before") return null;
-    const total = Math.max(0, Math.floor((Date.parse(opensAt) - now) / 1000));
-    const parts = [
-      { value: Math.floor(total / 86_400), label: "Days" },
-      { value: Math.floor((total % 86_400) / 3600), label: "Hours" },
-      { value: Math.floor((total % 3600) / 60), label: "Min" },
-      { value: total % 60, label: "Sec" },
-    ];
-    return parts[0]!.value > 0 ? parts : parts.slice(1);
-  })();
+  const opensIn = opensAt && phase === "before" ? countdownParts(Date.parse(opensAt) - now) : null;
   const ago = (at: number) => {
     const minutes = Math.floor((now - at) / 60_000);
     return minutes < 1 ? "Just now" : minutes < 60 ? `${minutes} min ago` : formatMomentShort(new Date(at).toISOString(), event.timezone);
@@ -291,17 +300,7 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
                       <div className="flex flex-col items-center gap-3">
                         <p className="type-label m-0 uppercase tracking-widest opacity-70">Doors open in</p>
                         {/* The countdown: one block per unit, ticking every second. */}
-                        <div className="flex items-start gap-2 sm:gap-3" role="timer" aria-live="off" aria-label={`Doors open ${doorsText ?? ""}`}>
-                          {opensIn.map((part, i) => (
-                            <div key={part.label} className="flex items-start gap-2 sm:gap-3">
-                              {i > 0 && <span className="pt-2 text-3xl font-semibold leading-none opacity-40 sm:text-5xl">:</span>}
-                              <div className="flex min-w-[64px] flex-col items-center gap-1.5 rounded-md bg-white/10 px-3 py-3 sm:min-w-[88px] sm:px-4">
-                                <span className="text-4xl font-semibold leading-none tabular-nums tracking-tight sm:text-6xl">{String(part.value).padStart(2, "0")}</span>
-                                <span className="type-label opacity-70">{part.label}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                        <CountdownTiles tone="dark" size="lg" parts={opensIn} label={`Doors open ${doorsText ?? ""}`} />
                         <p className="type-body-sm m-0 max-w-[360px] opacity-70">{doorsText}</p>
                       </div>
                     ) : (
