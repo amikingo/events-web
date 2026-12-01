@@ -25,6 +25,16 @@ export function toCents(price: string): number {
   return Number(whole) * 100 + Number((fraction + "00").slice(0, 2));
 }
 
+/**
+ * A percentage window's price, as the API works it out: the regular price × (100 + percent)%, rounded to the nearest
+ * whole birr (halves up), never below 0. Shown only; the API's own figure is what's charged.
+ */
+export function priceFromPercent(regularPrice: string, percent: number): string {
+  const tenths = Math.round(percent * 10);
+  const scaled = toCents(regularPrice || "0") * (1000 + tenths);
+  return `${scaled <= 0 ? 0 : Math.floor((scaled + 50_000) / 100_000)}.00`;
+}
+
 /** 50050 → `"500.50"`, for `formatPrice`. */
 export function fromCents(cents: number): string {
   return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
