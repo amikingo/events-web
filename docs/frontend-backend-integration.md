@@ -274,7 +274,7 @@ The marketplace (`/`, `/events`, `/events/<organization>/<event>`) keeps its own
 ## Organizer onboarding
 
 - `/auth?step=organizer` (the *Organizer* tab of creating an account; *Become an organizer* in the header, footer,
-  phone menu and sign-in screen; `/organizers/register` redirects there): the five steps (Profile, Business,
+  and phone menu; `/organizers/register` redirects there): the five steps (Profile, Business,
   Experience, Preferences, Agreement). Someone not signed in gives names, mobile and password in Profile; sending
   creates the Cheche account (SMS code), or signs in to an existing one with that password. Then the status: waiting,
   approved or rejected with the reason. Sending signs the person out, so a waiting application never looks like an

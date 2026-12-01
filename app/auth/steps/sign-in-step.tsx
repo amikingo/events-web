@@ -198,13 +198,9 @@ export function SignInStep({ next, go, challenge, setChallenge }: StepProps) {
       description={`Use your mobile number to view your tickets on ${MARKETPLACE.name}.`}
       footer={
         <>
-          Have a password? <StepLink onClick={() => switchMode("password")}>Sign in with a password</StepLink>
-          <br />
           New here? <StepLink onClick={() => go("sign-up")}>Create an account</StepLink>
           <br />
-          On the team? <StepLink onClick={() => switchMode("team")}>Team sign-in</StepLink>
-          <br />
-          Run events? <StepLink onClick={() => go("organizer")}>Become an organizer</StepLink>
+          Organizer or staff? <StepLink onClick={() => switchMode("team")}>Team sign-in</StepLink>
         </>
       }
     >
@@ -236,6 +232,9 @@ export function SignInStep({ next, go, challenge, setChallenge }: StepProps) {
         <Button type="submit" loading={loading} loadingLabel="Sending code" className="w-full">
           Send code
         </Button>
+        <div className="flex justify-center type-body-sm">
+          <StepLink onClick={() => switchMode("password")}>Use a password instead</StepLink>
+        </div>
       </form>
     </AuthCard>
   );

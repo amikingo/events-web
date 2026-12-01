@@ -386,7 +386,7 @@ export function ApplicationForm({ account, onSent }: ApplicationFormProps) {
 
   return (
     <div className="flex flex-col">
-      <ModalSteps steps={STEP_NAMES} current={step} className="border-b border-border px-0 pb-4 pt-0 max-md:[&_li>span>span:last-child]:sr-only" />
+      <ModalSteps steps={STEP_NAMES} current={step} className="border-b border-border px-0 pb-4 pt-0 max-md:[&_li>span>span:last-child]:sr-only max-sm:[&_li>span[aria-hidden]]:mx-1.5" />
       <form onSubmit={submit} noValidate className="flex flex-col gap-4 pt-4">
         {/* The stepper names the step on screen; this says it to screen readers as it changes. */}
         <h2 ref={heading} tabIndex={-1} className="sr-only">
@@ -450,7 +450,7 @@ export function ApplicationForm({ account, onSent }: ApplicationFormProps) {
                 </div>
               </>
             ) : (
-              <TextLink className="self-start" onClick={() => setExtras(true)}>
+              <TextLink className="self-start whitespace-normal text-left" onClick={() => setExtras(true)}>
                 + Add email, description or social links (optional)
               </TextLink>
             )}
@@ -575,7 +575,7 @@ export function ApplicationForm({ account, onSent }: ApplicationFormProps) {
           <Button type="button" variant="secondary" disabled={step === 1 || sending} onClick={() => go(step - 1)}>
             Back
           </Button>
-          <span className="type-body-sm text-text-faint">{`Step ${step} of ${STEP_NAMES.length}`}</span>
+          <span className="type-body-sm text-text-faint max-[360px]:sr-only">{`Step ${step} of ${STEP_NAMES.length}`}</span>
           <Button type="submit" loading={sending} loadingLabel="Sending">
             {step === STEP_NAMES.length ? "Send application" : "Continue"}
           </Button>

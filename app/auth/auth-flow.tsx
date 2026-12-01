@@ -83,14 +83,14 @@ export function AuthFlow({ hero, ticker }: { hero: ReactNode; ticker: ReactNode 
         </a>
       </header>
 
-      <div className={cn("mx-auto grid w-full max-w-[1280px] flex-1 content-center items-start gap-12 px-5 py-8 sm:px-10 lg:gap-20 lg:px-14", !organizer && "lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)]", organizer && "py-2")}>
+      <div className={cn("mx-auto grid w-full max-w-[1280px] flex-1 grid-cols-[minmax(0,1fr)] content-center items-start gap-12 px-3 py-6 sm:px-10 sm:py-8 lg:gap-20 lg:px-14", !organizer && "lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)]", organizer && "py-2")}>
         {!organizer && hero}
         <div className={cn("relative mx-auto w-full", organizer ? "max-w-[760px]" : "max-w-[440px] lg:mx-0")}>
           {/* A soft halo of brand colour behind the form lifts it off the background. */}
           <div aria-hidden="true" className="pointer-events-none absolute -inset-6 -z-10 rounded-[40px] bg-accent opacity-25 blur-3xl" />
           {/* A modern glass card: a travelling edge of light, a frosted brand-tinted body, a soft sheen and a deep tinted shadow. */}
           <div className="auth-edge rounded-[28px] p-px shadow-[0_32px_80px_-24px_color-mix(in_srgb,var(--color-accent-deep)_70%,transparent)]">
-            <Card className={cn("isolate overflow-hidden rounded-[27px] border-0 bg-[color-mix(in_srgb,color-mix(in_srgb,var(--color-accent)_6%,var(--color-surface))_90%,transparent)] p-7 shadow-[inset_0_1px_0_color-mix(in_srgb,var(--color-accent-light)_35%,transparent)] backdrop-blur-2xl sm:p-9", organizer && "p-4 sm:p-8")}>
+            <Card className={cn("isolate overflow-hidden rounded-[27px] border-0 bg-[color-mix(in_srgb,color-mix(in_srgb,var(--color-accent)_6%,var(--color-surface))_90%,transparent)] p-7 shadow-[inset_0_1px_0_color-mix(in_srgb,var(--color-accent-light)_35%,transparent)] backdrop-blur-2xl max-sm:p-5 sm:p-9", organizer && "max-sm:p-4 sm:p-8")}>
               <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-br from-surface/70 via-transparent to-transparent" />
               {session && !switching && !organizer ? (
                 // Signed in: the form is never shown, even while the redirect is on its way.
