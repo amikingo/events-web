@@ -29,6 +29,7 @@ import { formatDate } from "@/lib/format";
 import { useOrganization } from "@/lib/organization-context";
 import { branchQk, organizationQk, staffQk } from "@/lib/query-keys";
 import { ChechePayCard } from "./cheche-pay-card";
+import { WebsiteKeyCard } from "./website-key-card";
 import { OrganizationForm } from "./organization-form";
 
 const BASE = "/admin/organizations";
@@ -392,6 +393,8 @@ function OrganizationsView() {
             ...(canViewStaff ? [{ id: "staff", label: "Staff Assignments" }] : []),
             // Where the organizer's ticket money goes: the API answers platform roles only.
             ...(isPlatform ? [{ id: "cheche-pay", label: "Cheche Pay" }] : []),
+            // The key for the organizer's own website: whoever may update the organization.
+            ...(canUpdate ? [{ id: "website", label: "Website key" }] : []),
           ],
           content: (o, tab) =>
             tab === "branches" ? (
@@ -402,6 +405,8 @@ function OrganizationsView() {
               )
             ) : tab === "cheche-pay" ? (
               <ChechePayCard organizationId={o.id} />
+            ) : tab === "website" ? (
+              <WebsiteKeyCard key={o.id} organizationId={o.id} />
             ) : tab === "staff" ? (
               <OrganizationStaff organizationId={o.id} />
             ) : (
