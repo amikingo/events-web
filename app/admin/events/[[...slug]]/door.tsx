@@ -17,6 +17,7 @@ import { describeApiError } from "@/lib/api/errors";
 import type { StaffEvent } from "@/lib/api/events";
 import { getRegistrationSummary } from "@/lib/api/registrations";
 import { newIdempotencyKey } from "@/lib/checkout";
+import { codeFromScan } from "@/lib/ticket-link";
 import { formatMomentFull, formatMomentShort } from "@/lib/ethiopian-datetime";
 import { formatNumber } from "@/lib/format";
 import { registrationQk } from "@/lib/query-keys";
@@ -27,8 +28,14 @@ interface BarcodeDetectorLike {
 }
 type BarcodeDetectorCtor = new (options: { formats: string[] }) => BarcodeDetectorLike;
 
-/** A code as the gate reads it: upper case, no spaces. The API accepts either, this keeps the screen tidy. */
-const tidy = (code: string) => code.toUpperCase().replace(/\s+/g, "");
+/** What a camera read or a typed entry is, before anything is sent: the code, or why it isn't a ticket of ours. */
+function readTicket(raw: string): { code: string } | { title: string; detail: string } {
+  const code = codeFromScan(raw);
+  if (code) return { code };
+  return /^https?:\/\//i.test(raw.trim())
+    ? { title: "This QR isn't one of this event's tickets", detail: "It's a link to another website. Ask for the ticket's own QR or its 8-character code." }
+    : { title: "That isn't a ticket code", detail: "A code has 8 letters and numbers, as printed under the QR." };
+}
 /** The same code scanned again within this time is the camera seeing it twice, not a second guest. */
 const SAME_CODE_MS = 4000;
 /** How long an answer covers the camera before scanning carries on. */
@@ -99,8 +106,17 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
 
   const admit = useCallback(
     async (raw: string, retryKey?: string) => {
-      const code = tidy(raw);
-      if (!code || busyRef.current) return;
+      if (!raw.trim() || busyRef.current) return;
+      // A ticket's QR holds a link to its page (or, on older tickets, the code alone): only the code is sent.
+      const read = readTicket(raw);
+      if (!("code" in read)) {
+        const refused: Outcome = { kind: "refused", code: raw.trim().slice(0, 40), ...read };
+        setOutcome(refused);
+        setRecent((list) => [{ outcome: refused, at: Date.now() }, ...list].slice(0, 8));
+        if (typeof navigator.vibrate === "function") navigator.vibrate([60, 60, 60]);
+        return;
+      }
+      const code = read.code;
       busyRef.current = true;
       setBusy(true);
       const key = retryKey ?? newIdempotencyKey();
@@ -151,11 +167,12 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
         return;
       }
       if (!text) return;
-      const code = tidy(text);
+      // The same ticket seen twice in a row is the camera, not a second guest (a link and its code count as one).
+      const code = codeFromScan(text) ?? text.trim();
       const now = Date.now();
       if (lastSeen.current && lastSeen.current.code === code && now - lastSeen.current.at < SAME_CODE_MS) return;
       lastSeen.current = { code, at: now };
-      void admit(code);
+      void admit(text);
     }, SCAN_EVERY_MS);
     return () => window.clearInterval(timer);
   }, [camera, admit]);

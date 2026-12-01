@@ -270,6 +270,7 @@ export function OrderPage({ event, orderId, back: backTo }: { event: StaffEvent;
           name: event.name,
           organizerName: printing.organizerName,
           startsAt: event.starts_at,
+          doorsOpenAt: event.doors_open_at,
           timeZone: event.timezone,
           venue: printing.venue,
           coverUrl: event.cover ? assetUrl(event.cover.url) : null,

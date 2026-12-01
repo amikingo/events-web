@@ -10,6 +10,7 @@ import { toast } from "@/components/ui/toaster";
 import { formatMomentFull, formatMomentShort } from "@/lib/ethiopian-datetime";
 import type { TicketLook } from "@/lib/ticket-look";
 import { renderTicketImage, ticketSize } from "@/lib/ticket-image";
+import { ticketQrValue } from "@/lib/ticket-link";
 
 export interface EventTicketProps {
   eventName: string;
@@ -59,7 +60,8 @@ export function EventTicket({ eventName, eventSlug, organizerName, startsAt, tim
     let url: string | null = null;
     (async () => {
       // Large, with a quiet margin and medium error correction, so a saved or printed ticket still scans.
-      const qr = await QRCode.toDataURL(code, { width: 480, margin: 2, errorCorrectionLevel: "M", color: { dark: "#000000", light: "#ffffff" } });
+      // The QR opens this ticket's page (or holds the code alone where no link base is set).
+      const qr = await QRCode.toDataURL(ticketQrValue(code), { width: 480, margin: 2, errorCorrectionLevel: "M", color: { dark: "#000000", light: "#ffffff" } });
       const blob = await renderTicketImage(
         { eventName, organizerName, when, whenShort, venue: shownVenue, guest: shownGuest, ticketType, code, coverUrl: picture, qr, color: look?.color, logo: look?.logo, note: look?.note, artwork: look?.artwork, photo: look?.background },
         design,

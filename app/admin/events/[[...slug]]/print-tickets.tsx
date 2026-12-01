@@ -40,6 +40,7 @@ import { TICKET_DESIGNS, renderBadgeTicket, renderStubTicket, renderTicketPictur
 import type { DrawnTicket, StandardDesign, TicketDesign, TicketImageData } from "@/lib/ticket-image";
 import type { TicketLook } from "@/lib/ticket-look";
 import { DOTS_PER_MM, toPrinterCanvas } from "@/lib/thermal-printer";
+import { ticketQrValue } from "@/lib/ticket-link";
 import { MobilePrinterCard } from "./mobile-printer-card";
 
 /** One ticket to put on paper: always its own issued code, and the price stored on it (a batch's face value). */
@@ -55,10 +56,26 @@ export interface PrintEvent {
   name: string;
   organizerName: string;
   startsAt: string | null;
+  /** When the doors open; null means at the start. */
+  doorsOpenAt: string | null;
   timeZone: string;
   venue: string | null;
   /** A full address of the event's cover picture. */
   coverUrl: string | null;
+}
+
+/**
+ * The door line on a stub, when the doors open at another time than the start: the time alone on the same day
+ * ("Doors open 1:30 PM", 12-hour clock), otherwise the full short date and time.
+ */
+function doorsLine(doorsOpenAt: string | null, startsAt: string | null, timeZone: string): string | null {
+  if (!doorsOpenAt || doorsOpenAt === startsAt) return null;
+  const day = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  if (startsAt && day(startsAt) === day(doorsOpenAt)) {
+    const time = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(doorsOpenAt));
+    return `Doors open ${time}`;
+  }
+  return `Doors open ${formatMomentShort(doorsOpenAt, timeZone)}`;
 }
 
 interface PrintTicketsProps {
@@ -147,11 +164,13 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
         ticketType: isFreePrice(ticket.price.amount) || !designShowsPrice || !showPrice ? ticket.ticketTypeName : `${ticket.ticketTypeName} · ${formatPrice(ticket.price.amount, ticket.price.currency)}`,
         // The wristband shows the type in large letters and the price apart, under the same rules.
         typeName: ticket.ticketTypeName,
+        doorsShort: doorsLine(event.doorsOpenAt, event.startsAt, event.timeZone),
         priceLabel: isFreePrice(ticket.price.amount) || !designShowsPrice || !showPrice ? null : formatPrice(ticket.price.amount, ticket.price.currency),
         code: ticket.code,
         coverUrl: look?.background ?? event.coverUrl,
         // Large, with a quiet margin, black on white: what the gate scanners read best.
-        qr: await QRCode.toDataURL(ticket.code, { width: 480, margin: 2, errorCorrectionLevel: "M", color: { dark: "#000000", light: "#ffffff" } }),
+        // The QR opens this ticket's page (or holds the code alone where no link base is set).
+        qr: await QRCode.toDataURL(ticketQrValue(ticket.code), { width: 480, margin: 2, errorCorrectionLevel: "M", color: { dark: "#000000", light: "#ffffff" } }),
         color: look?.color,
         logo: look?.logo,
         note: look?.note,
@@ -159,7 +178,7 @@ export function PrintTickets({ title, subtitle, event, tickets, look, onBack, ba
         artwork: design === "custom" ? look?.artwork : null,
         photo: look?.background,
       }),
-    [event.name, event.organizerName, event.venue, event.coverUrl, when, whenShort, look, designShowsPrice, showPrice, design],
+    [event.name, event.organizerName, event.venue, event.coverUrl, event.doorsOpenAt, event.startsAt, event.timeZone, when, whenShort, look, designShowsPrice, showPrice, design],
   );
 
   const draw = useMemo(
