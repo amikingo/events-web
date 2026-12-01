@@ -140,6 +140,7 @@ export function TicketPassView({ code }: { code: string }) {
       doorsOpenAt={doorsDiffer ? event.doors_open_at : null}
       place={place}
       cover={{ seed: eventKey, pattern: coverPatternFor(eventKey), category: categoryIdFor(cover.category), src: cover.src ?? undefined }}
+      look={design.look}
       picture={picture}
       notice={cancelled ? <AlertCard tone="danger" title="This event was cancelled" body="This ticket can't be used. The organizer will tell ticket holders what happens next." /> : null}
       links={
