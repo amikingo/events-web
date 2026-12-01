@@ -97,7 +97,7 @@ export function EventHero({ event, venue, city, categoryName, now }: { event: Ev
               now={now}
               schedule={{ cancelled: event.lifecycle === "cancelled", startsAt: event.startsAt, endsAt: event.endsAt, doorsOpenAt: event.doorsOpenAt ?? null }}
               className="mt-4 type-body"
-              panelClassName="mt-5 w-fit rounded-lg border border-border bg-surface/70 p-4 backdrop-blur"
+              panelClassName="mt-5 w-full max-w-[520px]"
             />
           </div>
           <div className="flex flex-none items-center gap-2">

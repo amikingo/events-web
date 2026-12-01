@@ -300,7 +300,7 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
                       <div className="flex flex-col items-center gap-3">
                         <p className="type-label m-0 uppercase tracking-widest opacity-70">Doors open in</p>
                         {/* The countdown: one block per unit, ticking every second. */}
-                        <CountdownTiles tone="dark" size="lg" parts={opensIn} label={`Doors open ${doorsText ?? ""}`} />
+                        <CountdownTiles parts={opensIn} label={`Doors open ${doorsText ?? ""}`} />
                         <p className="type-body-sm m-0 max-w-[360px] opacity-70">{doorsText}</p>
                       </div>
                     ) : (

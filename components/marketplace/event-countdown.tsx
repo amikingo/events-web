@@ -3,10 +3,10 @@
 import { CircleX, Timer } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CountdownTiles } from "@/components/countdown-tiles";
+import { CountdownGlass } from "@/components/marketplace/countdown-glass";
 import { cn } from "@/lib/utils";
 import { countdown, countdownParts } from "@/lib/event-countdown";
-import type { CountdownSchedule, CountdownView } from "@/lib/event-countdown";
+import type { Countdown, CountdownSchedule, CountdownView } from "@/lib/event-countdown";
 import { useRecheckOnFocus } from "@/lib/use-recheck-on-focus";
 
 const HOUR = 3_600_000;
@@ -14,28 +14,14 @@ const HOUR = 3_600_000;
 const TONE = { upcoming: "text-text", live: "text-accent-text", over: "text-text-soft" } as const;
 
 /**
- * The attendee countdown (see lib/event-countdown.ts). Before the start: a caption ("Event starts in", "Doors open in",
- * "Doors are open · Event starts in") over ticking tiles, the same tiles as the door page. After: one line, "Live now",
- * "Ended" or "Cancelled". Read only and automatic: it ticks every second while counting down, flips at the exact end
- * while live, and recomputes whenever the tab comes back into view, always against the current time. New schedule
- * props recompute it straight away.
+ * The countdown's clock (see lib/event-countdown.ts): what to show now, and the time it was worked out against. Read only
+ * and automatic: it ticks every second while counting down, flips at the exact end while live, and recomputes whenever
+ * the tab comes back into view, always against the current time. New schedule props recompute it straight away.
  *
  * `initialNow` (from the server) keeps the first render the same on the server and in the browser; the device clock
- * takes over after mounting. `panelClassName` places and frames the tiles' panel; `className` the single line.
+ * takes over after mounting.
  */
-export function EventCountdown({
-  schedule,
-  view,
-  initialNow,
-  className,
-  panelClassName,
-}: {
-  schedule: CountdownSchedule;
-  view: CountdownView;
-  initialNow?: string;
-  className?: string;
-  panelClassName?: string;
-}) {
+export function useCountdown(schedule: CountdownSchedule, view: CountdownView, initialNow?: string): { shown: Countdown | null; now: number } {
   const [now, setNow] = useState(() => (initialNow ? Date.parse(initialNow) : Date.now()));
   const shown = countdown(schedule, view, now);
   const counting = shown?.target != null;
@@ -63,16 +49,33 @@ export function EventCountdown({
     };
   }, [counting, next, cancelled, startsAt, endsAt, doorsOpenAt, view]);
 
+  return { shown, now };
+}
+
+/**
+ * The event page's countdown under the hero's schedule row. Before the start: the frosted panel with "Event starts in"
+ * and Days, Hours, Min and Sec ticking. After: one line, "Live now", "Ended" or "Cancelled" (the hero shows the status
+ * too). `panelClassName` places the panel; `className` the line.
+ */
+export function EventCountdown({
+  schedule,
+  view,
+  initialNow,
+  className,
+  panelClassName,
+}: {
+  schedule: CountdownSchedule;
+  view: CountdownView;
+  initialNow?: string;
+  className?: string;
+  panelClassName?: string;
+}) {
+  const { shown, now } = useCountdown(schedule, view, initialNow);
   if (!shown) return null;
   if (shown.lead && shown.target !== null) {
-    return (
-      <div className={cn("flex flex-col gap-2", panelClassName)}>
-        <p className="type-label m-0 uppercase tracking-widest text-text-soft">{shown.lead}</p>
-        <CountdownTiles parts={countdownParts(shown.target - now)} label={shown.text} />
-      </div>
-    );
+    return <CountdownGlass className={panelClassName} caption={shown.lead} parts={countdownParts(shown.target - now, { alwaysDays: true })} label={shown.text} />;
   }
-  const Icon = cancelled ? CircleX : Timer;
+  const Icon = schedule.cancelled ? CircleX : Timer;
   return (
     <span role="timer" className={cn("inline-flex items-center gap-2 font-semibold", TONE[shown.tone], className)}>
       <Icon className="size-4 flex-none" aria-hidden="true" />

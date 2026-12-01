@@ -1,13 +1,13 @@
 "use client";
 
-import { CalendarDays, DoorOpen, MapPin, Ticket } from "lucide-react";
+import { MapPin, Ticket } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { EventTicket } from "@/components/checkout/event-ticket";
-import { EventCountdown } from "@/components/marketplace/event-countdown";
+import { useCountdown } from "@/components/marketplace/event-countdown";
+import { TicketPass } from "@/components/marketplace/public/ticket-pass";
 import { AlertCard } from "@/components/ui/alert-card";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton, SkeletonStack } from "@/components/ui/skeleton";
 import { ApiError, assetUrl } from "@/lib/api-client";
@@ -16,19 +16,9 @@ import { getPublicTicket } from "@/lib/api/public-tickets";
 import type { PublicTicket } from "@/lib/api/public-tickets";
 import { getPublicVenuePin } from "@/lib/api/venue-locations";
 import type { VenuePin } from "@/lib/api/venue-locations";
-import { formatMomentFull, formatMomentShort } from "@/lib/ethiopian-datetime";
+import { categoryIdFor, coverPatternFor } from "@/lib/marketplace/cover";
 import { usePublicTicketLook } from "@/lib/ticket-design-share";
 import { useRecheckOnFocus } from "@/lib/use-recheck-on-focus";
-
-/** A line of the pass details: an icon and its text. */
-function Line({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <p className="type-body m-0 flex items-start gap-2 text-text">
-      <span className="mt-0.5 flex-none text-text-soft [&_svg]:size-4">{icon}</span>
-      <span className="min-w-0">{children}</span>
-    </p>
-  );
-}
 
 /**
  * The page a ticket's QR link opens (`/t/{code}`): that one pass, read only. The event and ticket type, the date and
@@ -37,7 +27,8 @@ function Line({ icon, children }: { icon: React.ReactNode; children: React.React
  */
 export function TicketPassView({ code }: { code: string }) {
   const [state, setState] = useState<{ ticket: PublicTicket } | { missing: true } | { failed: true } | null>(null);
-  const [cover, setCover] = useState<string | null>(null);
+  // From the public event: its uploaded cover and category (for the generated artwork when there's no cover).
+  const [cover, setCover] = useState<{ src: string | null; category: string | null }>({ src: null, category: null });
   const [pin, setPin] = useState<VenuePin | null>(null);
 
   // Coming back to the tab rechecks the schedule (a reschedule or cancellation), silently: on failure the pass stays.
@@ -62,7 +53,7 @@ export function TicketPassView({ code }: { code: string }) {
         const { organization, slug } = ticket.event;
         // The cover and the map pin are extras: the pass shows without them.
         getPublicEvent(organization.slug, slug, controller.signal)
-          .then((event) => setCover(event.cover ? assetUrl(event.cover.url) : null))
+          .then((event) => setCover({ src: event.cover ? assetUrl(event.cover.url) : null, category: event.category }))
           .catch(() => undefined);
         getPublicVenuePin(organization.slug, slug, controller.signal)
           .then(setPin)
@@ -77,6 +68,15 @@ export function TicketPassView({ code }: { code: string }) {
 
   const ticket = state && "ticket" in state ? state.ticket : null;
   const design = usePublicTicketLook(ticket?.event.organization.slug ?? null, ticket?.event.slug ?? null);
+  // The page's countdown clock (shown on the pass).
+  const schedule = {
+    cancelled: ticket?.event.display_status === "CANCELLED",
+    startsAt: ticket?.event.starts_at ?? null,
+    endsAt: ticket?.event.ends_at ?? null,
+    doorsOpenAt: ticket?.event.doors_open_at ?? null,
+  };
+  const { shown, now } = useCountdown(schedule, "ticket");
+  const cancelled = schedule.cancelled;
 
   if (state === null) {
     return (
@@ -96,7 +96,8 @@ export function TicketPassView({ code }: { code: string }) {
 
   const { event } = ticket;
   const zone = event.timezone;
-  const doorsDiffer = event.doors_open_at && event.doors_open_at !== event.starts_at;
+  const eventKey = `${event.organization.slug}/${event.slug}`;
+  const doorsDiffer = Boolean(event.doors_open_at) && event.doors_open_at !== event.starts_at;
   const place = event.venue ? [event.venue.name, event.venue.address, event.venue.city].filter(Boolean).join(", ") : null;
   const mapUrl = pin
     ? `https://www.google.com/maps/search/?api=1&query=${pin.latitude},${pin.longitude}`
@@ -104,70 +105,58 @@ export function TicketPassView({ code }: { code: string }) {
       ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`
       : null;
 
-  return (
-    <div className="flex flex-col gap-6">
-      <Card>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <p className="type-body-sm m-0 text-text-soft">{event.organization.name}</p>
-            <h1 className="type-h1 m-0 text-text">{event.name}</h1>
-            <p className="type-h3 m-0 text-accent">{ticket.ticket_type.name}</p>
-          </div>
-          {event.display_status === "CANCELLED" && <AlertCard tone="danger" title="This event was cancelled" body="This ticket can't be used. The organizer will tell ticket holders what happens next." />}
-          <div className="flex flex-col gap-2 border-t border-border pt-4">
-            <EventCountdown
-              view="ticket"
-              className="type-body"
-              panelClassName="pb-2"
-              schedule={{ cancelled: event.display_status === "CANCELLED", startsAt: event.starts_at, endsAt: event.ends_at, doorsOpenAt: event.doors_open_at }}
-            />
-            <Line icon={<CalendarDays />}>{event.starts_at ? formatMomentFull(event.starts_at, zone) : "Date to be announced"}</Line>
-            {doorsDiffer && <Line icon={<DoorOpen />}>Doors open {formatMomentShort(event.doors_open_at!, zone)}</Line>}
-            {place && <Line icon={<MapPin />}>{place}</Line>}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {mapUrl && (
-              <Button asChild variant="secondary">
-                <a href={mapUrl} target="_blank" rel="noopener noreferrer">
-                  <MapPin className="size-4" />
-                  Open map
-                </a>
-              </Button>
-            )}
-            <Button asChild variant="secondary">
-              <Link href={`/events/${event.organization.slug}/${event.slug}`}>See the event</Link>
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      {event.display_status !== "CANCELLED" && (
-        <section aria-labelledby="pass" className="flex flex-col gap-3">
-          <h2 id="pass" className="type-h2 m-0 text-center text-text">
-            Show this at the door
-          </h2>
-          {design.loading ? (
-            <Skeleton className="mx-auto h-[420px] w-full max-w-[420px] rounded-md" />
-          ) : (
-            <div className="mx-auto w-full">
-              <EventTicket
-                look={design.look ?? undefined}
-                eventName={event.name}
-                eventSlug={event.slug}
-                organizerName={event.organization.name}
-                startsAt={event.starts_at}
-                timeZone={zone}
-                venue={event.venue ? [event.venue.name, event.venue.city].filter(Boolean).join(", ") : null}
-                coverUrl={cover}
-                ticketType={ticket.ticket_type.name}
-                guest={null}
-                code={ticket.code}
-              />
-            </div>
-          )}
-          <p className="type-body-sm m-0 text-center text-text-soft">One entry per ticket. Anyone with this link or the code can use it, so share it with care.</p>
-        </section>
-      )}
+  const picture = design.loading ? (
+    <Skeleton className="mx-auto h-[420px] w-full max-w-[420px] rounded-md" />
+  ) : (
+    <div className="mx-auto w-full">
+      <EventTicket
+        look={design.look ?? undefined}
+        eventName={event.name}
+        eventSlug={event.slug}
+        organizerName={event.organization.name}
+        startsAt={event.starts_at}
+        timeZone={zone}
+        venue={event.venue ? [event.venue.name, event.venue.city].filter(Boolean).join(", ") : null}
+        coverUrl={cover.src}
+        ticketType={ticket.ticket_type.name}
+        guest={null}
+        code={ticket.code}
+      />
     </div>
+  );
+
+  return (
+    <TicketPass
+      shown={shown}
+      now={now}
+      cancelled={cancelled}
+      code={ticket.code}
+      eventName={event.name}
+      organizerName={event.organization.name}
+      ticketType={ticket.ticket_type.name}
+      timeZone={zone}
+      startsAt={event.starts_at}
+      endsAt={event.ends_at}
+      doorsOpenAt={doorsDiffer ? event.doors_open_at : null}
+      place={place}
+      cover={{ seed: eventKey, pattern: coverPatternFor(eventKey), category: categoryIdFor(cover.category), src: cover.src ?? undefined }}
+      picture={picture}
+      notice={cancelled ? <AlertCard tone="danger" title="This event was cancelled" body="This ticket can't be used. The organizer will tell ticket holders what happens next." /> : null}
+      links={
+        <>
+          {mapUrl && (
+            <Button asChild variant="secondary">
+              <a href={mapUrl} target="_blank" rel="noopener noreferrer">
+                <MapPin className="size-4" />
+                Open map
+              </a>
+            </Button>
+          )}
+          <Button asChild variant="secondary">
+            <Link href={`/events/${event.organization.slug}/${event.slug}`}>See the event</Link>
+          </Button>
+        </>
+      }
+    />
   );
 }

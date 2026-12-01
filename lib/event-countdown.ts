@@ -40,8 +40,11 @@ export interface CountdownPart {
   label: "Days" | "Hours" | "Min" | "Sec";
 }
 
-/** What's left, in days, hours, minutes and seconds (rounded down); days only while there are some. Shared with the door. */
-export function countdownParts(ms: number): CountdownPart[] {
+/**
+ * What's left, in days, hours, minutes and seconds (rounded down). Days only while there are some, unless `alwaysDays`
+ * (the public panel keeps four columns so its shape never jumps). Shared with the door.
+ */
+export function countdownParts(ms: number, { alwaysDays = false }: { alwaysDays?: boolean } = {}): CountdownPart[] {
   const total = Math.max(0, Math.floor(ms / 1000));
   const parts: CountdownPart[] = [
     { value: Math.floor(total / 86_400), label: "Days" },
@@ -49,7 +52,7 @@ export function countdownParts(ms: number): CountdownPart[] {
     { value: Math.floor((total % 3600) / 60), label: "Min" },
     { value: total % 60, label: "Sec" },
   ];
-  return parts[0]!.value > 0 ? parts : parts.slice(1);
+  return alwaysDays || parts[0]!.value > 0 ? parts : parts.slice(1);
 }
 
 const MINUTE = 60_000;
@@ -99,8 +102,10 @@ export function countdown(schedule: CountdownSchedule, view: CountdownView, now:
   if (now >= start) return settled("Live now", "live", end);
 
   const doors = at(schedule.doorsOpenAt);
-  if (view === "ticket" && doors !== null && doors < start) {
-    return now < doors ? counting("Doors open in", doors) : counting("Doors are open · Event starts in", start);
+  if (doors !== null && doors < start && now >= doors) {
+    // The doors are open: the ticket page says so; the event page keeps counting to the start.
+    return view === "ticket" ? counting("Doors are open · Event starts in", start) : counting("Event starts in", start);
   }
+  if (view === "ticket" && doors !== null && doors < start) return counting("Doors open in", doors);
   return counting("Event starts in", start);
 }
