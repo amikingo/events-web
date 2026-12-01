@@ -56,6 +56,7 @@ export const clientQk = {
 export const eventQk = {
   all: (organizationId: string) => ["events", organizationId] as const,
   list: (organizationId: string, params: EventListParams) => ["events", organizationId, "list", params] as const,
+  everyone: (organizationId: string) => ["events", organizationId, "everyone"] as const,
   detail: (organizationId: string, eventId: string) => ["events", organizationId, "detail", eventId] as const,
   tickets: (organizationId: string, eventId: string) => ["events", organizationId, "tickets", eventId] as const,
 };

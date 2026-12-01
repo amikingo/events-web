@@ -262,3 +262,12 @@ The marketplace (`/`, `/events`, `/events/<organization>/<event>`) keeps its own
   then the tickets with their QR codes (`order-tickets.tsx`, shared with the order page), so whoever has the link can
   use them. Needs the API with receipts deployed.
 
+## Admin events calendar
+
+- `/admin/events/calendar` (`events-calendar.tsx`), switched with *List / Calendar* on the Events page.
+- A month in the Ethiopian (default) or Gregorian calendar; every day shows both dates. An event over
+  several days is one bar across them, broken only between weeks. Days around the month
+  are shown with a dashed edge, and choosing one turns to its month. A panel beside the month (under
+  it below 1280px) lists the month's or the chosen day's events with their photos, and an event opens its record. Events without a date aren't placed.
+- The API can't ask for a range of dates, so it reads every event page by page (`listAllEvents`).
+

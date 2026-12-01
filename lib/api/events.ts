@@ -15,7 +15,7 @@
  *
  * No delete: events are closed or cancelled, so their history stays.
  */
-import { apiPage, apiRequest, clampPageSize } from "@/lib/api-client";
+import { apiListAll, apiPage, apiRequest, clampPageSize } from "@/lib/api-client";
 import type { Paginated } from "@/lib/api-client";
 
 export type EventStatus = "DRAFT" | "PUBLISHED" | "CLOSED" | "CANCELLED";
@@ -166,6 +166,11 @@ export function listEvents(organizationId: string, params: EventListParams, sign
     query: { status: params.status, visibility: params.visibility },
     signal,
   });
+}
+
+/** Every event, for views that place them all (the calendar): the API can't ask for a range of dates yet. */
+export function listAllEvents(organizationId: string, signal?: AbortSignal): Promise<StaffEvent[]> {
+  return apiListAll<StaffEvent>(base(organizationId), { signal });
 }
 
 export function getEvent(organizationId: string, eventId: string, signal?: AbortSignal): Promise<StaffEvent> {
