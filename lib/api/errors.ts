@@ -47,6 +47,12 @@ export function describeApiError(error: unknown, noun = "item"): string {
       return noun === "template" ? "The Owner template can't be changed." : "The Owner role can't be changed.";
     case "role_template_inactive":
       return "This template is switched off. Pick another one or build the role yourself.";
+    case "already_staff":
+      return "This account already works for an organization. Sign in as staff, or apply with a different mobile.";
+    case "application_pending":
+      return "Your application is already waiting for review.";
+    case "application_reviewed":
+      return "This application was already decided. Refresh to see the decision.";
     case "owner_not_overridable":
       return "Owners always have full access.";
     case "own_assignment":

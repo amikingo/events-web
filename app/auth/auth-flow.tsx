@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { MARKETPLACE } from "@/lib/marketplace/config";
+import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Logo } from "@/components/ui/logo";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,6 +16,7 @@ import { stepFromParam, stepUrl } from "@/app/auth/steps";
 import type { Step } from "@/app/auth/steps";
 import { CodeStep } from "@/app/auth/steps/code-step";
 import { ForgotStep } from "@/app/auth/steps/forgot-step";
+import { OrganizerStep } from "@/app/auth/steps/organizer-step";
 import { ResetStep } from "@/app/auth/steps/reset-step";
 import { SignInStep } from "@/app/auth/steps/sign-in-step";
 import { SignUpStep } from "@/app/auth/steps/sign-up-step";
@@ -34,12 +36,25 @@ export function AuthFlow({ hero, ticker }: { hero: ReactNode; ticker: ReactNode 
   const [challenge, setChallenge] = useState<AuthChallenge | null>(null);
   const arrived = useRef(false);
 
-  // Someone who arrives already signed in goes straight on. Sign-ins made on this page navigate themselves.
+  // A signed-in guest heading to the dashboard (an approved organizer following their SMS) may sign in as staff,
+  // which signs the guest out.
+  const switching = session?.kind === "attendee" && (params.get("next") ?? "").startsWith("/admin");
+
+  // The organizer application is longer than a sign-in form, and is for signed-in people too.
+  const organizer = step === "organizer";
+
+  // Anyone else who arrives already signed in goes straight on. Sign-ins made on this page navigate themselves.
   useEffect(() => {
-    if (session === undefined || arrived.current) return;
+    if (session === undefined) return;
+    if (organizer) {
+      // Signing in there doesn't navigate, so leaving the tab afterwards counts as arriving signed in.
+      if (session) arrived.current = false;
+      return;
+    }
+    if (arrived.current) return;
     arrived.current = true;
-    if (session) router.replace(landing(session.kind, next));
-  }, [router, session, next]);
+    if (session && !switching) router.replace(landing(session.kind, next));
+  }, [router, session, next, switching, organizer]);
 
   const go = useCallback(
     (to: Step) => {
@@ -68,16 +83,16 @@ export function AuthFlow({ hero, ticker }: { hero: ReactNode; ticker: ReactNode 
         </a>
       </header>
 
-      <div className="mx-auto grid w-full max-w-[1280px] flex-1 content-center items-start gap-12 px-5 py-8 sm:px-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:gap-20 lg:px-14">
-        {hero}
-        <div className="relative mx-auto w-full max-w-[440px] lg:mx-0">
+      <div className={cn("mx-auto grid w-full max-w-[1280px] flex-1 content-center items-start gap-12 px-5 py-8 sm:px-10 lg:gap-20 lg:px-14", !organizer && "lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)]", organizer && "py-2")}>
+        {!organizer && hero}
+        <div className={cn("relative mx-auto w-full", organizer ? "max-w-[760px]" : "max-w-[440px] lg:mx-0")}>
           {/* A soft halo of brand colour behind the form lifts it off the background. */}
           <div aria-hidden="true" className="pointer-events-none absolute -inset-6 -z-10 rounded-[40px] bg-accent opacity-25 blur-3xl" />
           {/* A modern glass card: a travelling edge of light, a frosted brand-tinted body, a soft sheen and a deep tinted shadow. */}
           <div className="auth-edge rounded-[28px] p-px shadow-[0_32px_80px_-24px_color-mix(in_srgb,var(--color-accent-deep)_70%,transparent)]">
-            <Card className="isolate overflow-hidden rounded-[27px] border-0 bg-[color-mix(in_srgb,color-mix(in_srgb,var(--color-accent)_6%,var(--color-surface))_90%,transparent)] p-7 shadow-[inset_0_1px_0_color-mix(in_srgb,var(--color-accent-light)_35%,transparent)] backdrop-blur-2xl sm:p-9">
+            <Card className={cn("isolate overflow-hidden rounded-[27px] border-0 bg-[color-mix(in_srgb,color-mix(in_srgb,var(--color-accent)_6%,var(--color-surface))_90%,transparent)] p-7 shadow-[inset_0_1px_0_color-mix(in_srgb,var(--color-accent-light)_35%,transparent)] backdrop-blur-2xl sm:p-9", organizer && "p-4 sm:p-8")}>
               <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-br from-surface/70 via-transparent to-transparent" />
-              {session ? (
+              {session && !switching && !organizer ? (
                 // Signed in: the form is never shown, even while the redirect is on its way.
                 <Skeleton className="h-[260px] w-full rounded-md" />
               ) : (
@@ -86,6 +101,7 @@ export function AuthFlow({ hero, ticker }: { hero: ReactNode; ticker: ReactNode 
                   {step === "sign-in" && <SignInStep {...props} />}
                   {step === "code" && <CodeStep {...props} />}
                   {step === "sign-up" && <SignUpStep {...props} />}
+                  {organizer && <OrganizerStep {...props} />}
                   {step === "forgot" && <ForgotStep {...props} />}
                   {step === "reset" && <ResetStep {...props} />}
                   {step === "two-step" && <TwoStepStep {...props} />}

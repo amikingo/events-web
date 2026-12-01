@@ -279,6 +279,7 @@ const RECORD_NOUNS: Record<string, string> = {
   orders: "Order",
   payments: "Case",
   clients: "Client",
+  "organizer-applications": "Application",
   venues: "Venue",
   guests: "Guest",
   branches: "Branch",

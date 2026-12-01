@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
+import { useSession } from "../../app/auth/session";
 import { MARKETPLACE } from "../../lib/marketplace/config";
 import { exploreHref } from "../../lib/marketplace/query";
 import { cn } from "../../lib/utils";
@@ -40,6 +41,8 @@ export function SiteHeader() {
 function HeaderBar({ landing }: { landing: boolean }) {
   const scrolled = useSyncExternalStore(subscribeScroll, scrolledSnapshot, notScrolled);
   const overlay = landing && !scrolled;
+  // Staff already work for an organizer, so they aren't invited to become one.
+  const staff = useSession()?.kind === "staff";
 
   const linkCls = cn(
     "rounded-full px-3.5 py-2 type-body font-medium transition-colors",
@@ -81,6 +84,11 @@ function HeaderBar({ landing }: { landing: boolean }) {
         </nav>
         <div className="ml-auto flex items-center gap-1 sm:gap-2 lg:ml-0">
           <ThemeToggle className={cn(linkCls, "px-0")} />
+          {!staff && (
+            <Link href="/auth?step=organizer" className={cn(linkCls, "hidden whitespace-nowrap font-semibold text-accent-text hover:text-accent-text lg:inline-flex")}>
+              Become an organizer
+            </Link>
+          )}
           <Link href="/my-tickets" className={cn(linkCls, "hidden sm:inline-flex")}>
             My tickets
           </Link>

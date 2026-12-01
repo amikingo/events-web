@@ -49,6 +49,13 @@ export function MobileNav({ links }: { links: NavLink[] }) {
               My tickets
             </Link>
           </li>
+          {session?.kind !== "staff" && (
+            <li>
+              <Link href="/auth?step=organizer" onClick={close} className={linkCls}>
+                Become an organizer
+              </Link>
+            </li>
+          )}
           {session ? (
             <>
               <li>

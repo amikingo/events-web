@@ -1,3 +1,4 @@
+import type { ApplicationListParams } from "@/lib/api/organizer-applications";
 import type { BranchListParams } from "@/lib/api/branches";
 import type { ClientListParams } from "@/lib/api/clients";
 import type { EventListParams } from "@/lib/api/events";
@@ -27,6 +28,15 @@ export const organizationQk = {
   /** Every organization, for the platform role's picker. */
   options: () => ["organizations", "options"] as const,
   detail: (organizationId: string) => ["organizations", "detail", organizationId] as const,
+};
+
+export const organizerApplicationQk = {
+  all: () => ["organizer-applications"] as const,
+  lists: () => ["organizer-applications", "list"] as const,
+  list: (params: ApplicationListParams) => ["organizer-applications", "list", params] as const,
+  /** The ones waiting for a decision, asked for again and again by the bell. */
+  waiting: () => ["organizer-applications", "waiting"] as const,
+  detail: (applicationId: string) => ["organizer-applications", "detail", applicationId] as const,
 };
 
 export const branchQk = {

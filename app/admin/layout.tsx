@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { AbilityProvider, useAccess, useModuleAccess } from "@/components/ability-provider";
+import { ApplicationNotices } from "@/app/admin/_components/application-notices";
 import { DashboardRouteGuard } from "@/components/dashboard-route-guard";
 import { QueryProvider } from "@/components/query-provider";
 import {
@@ -35,13 +36,14 @@ import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { Sidebar, SidebarItem } from "@/components/ui/sidebar";
 import { SidebarAccordion } from "@/components/ui/sidebar-accordion";
 import { Skeleton, SkeletonStack } from "@/components/ui/skeleton";
-import { Topbar } from "@/components/ui/topbar";
+import { Topbar, UserMenu } from "@/components/ui/topbar";
 import { toast } from "@/components/ui/toaster";
 import { describeApiError } from "@/lib/api/errors";
 import { AuthProvider, describeAssignment, useAuth } from "@/lib/auth-context";
 import { DOMAIN_PROFILES, getBreadcrumbTrail } from "@/lib/config/brandos-config";
 import { DEMO_PAGES_ENABLED } from "@/lib/config/demo-pages";
 import { getNavSections, getSearchCommands } from "@/lib/config/navigation";
+import { useOrganizerApplicationNotice } from "@/hooks/use-organizer-application-notice";
 import { MODULE_CODES } from "@/lib/constants/modules";
 import { OrganizationProvider, useOrganization } from "@/lib/organization-context";
 import { flattenModuleTree } from "@/lib/rbac/build-module-tree";
@@ -224,6 +226,10 @@ function DashboardShell({ children }: { children: ReactNode }) {
   const { can } = useModuleAccess();
   const activeDomainId = useSyncExternalStore(subscribeNothing, readSavedDomain, () => "enterprise" as BusinessDomain);
   const [unreadNotifications] = useState(() => (DEMO_PAGES_ENABLED ? notificationsService.getUnreadCount() : 0));
+  // The bell, for platform staff who approve organizers: it lists the applications waiting.
+  const reviewsOrganizers = organization.isPlatform && can("read", MODULE_CODES.ORGANIZATIONS);
+  const [bellOpen, setBellOpen] = useState(false);
+  const applicationNotice = useOrganizerApplicationNotice(reviewsOrganizers, () => setBellOpen(true));
 
   const name = [user?.firstname, user?.lastname].filter(Boolean).join(" ") || user?.mobile || "Team member";
 
@@ -239,6 +245,33 @@ function DashboardShell({ children }: { children: ReactNode }) {
       toast.error("Couldn't switch role", { body: describeApiError(e) });
     }
   }
+
+  const userMenu = {
+    initials: initialsOf(name),
+    label: name,
+    items: [
+      // A platform role's switcher picks organizations, so its other roles are offered here.
+      ...(organization.isPlatform
+        ? assignments
+            .filter((a) => a.id !== assignment?.id)
+            .map((a) => ({ label: `Work as ${describeAssignment(a)}`, icon: <UserRoundCog />, onClick: () => void changeRole(a.id) }))
+        : []),
+      // Your own profile and password (Phase 10), for everyone signed in.
+      { label: "My profile", icon: <UserRound />, onClick: () => router.push("/admin/settings") },
+      ...(DEMO_PAGES_ENABLED ? [{ label: "Component library", icon: <Blocks />, onClick: () => router.push("/admin/components") }] : []),
+      {
+        label: "Sign out",
+        icon: <LogOut />,
+        danger: true,
+        separatorBefore: true,
+        // The session ends in the API client, which sends everyone listening back to sign-in.
+        onClick: async () => {
+          await logout();
+          toast.info("Signed out");
+        },
+      },
+    ],
+  };
 
   return (
     // `h-dvh`: the shell fills the window; the sidebar and the page scroll inside it.
@@ -285,6 +318,7 @@ function DashboardShell({ children }: { children: ReactNode }) {
                 ? [{ id: "/admin/platform/staff", title: "Platform staff", group: "Navigation" as const }]
                 : []),
               ...(can("create", MODULE_CODES.ORGANIZATIONS) ? [{ id: "/admin/organizations/new", title: "Add an organization", group: "Actions" as const }] : []),
+              ...(organization.isPlatform && can("read", MODULE_CODES.ORGANIZATIONS) ? [{ id: "/admin/organizer-applications", title: "Organizer applications", group: "Navigation" as const }] : []),
               ...(can("create", MODULE_CODES.BRANCHES) ? [{ id: "/admin/branches/new", title: "Add a branch", group: "Actions" as const }] : []),
               ...(can("create", MODULE_CODES.EVENTS)
                 ? [
@@ -298,33 +332,21 @@ function DashboardShell({ children }: { children: ReactNode }) {
             onSelect: (item) => router.push(item.id),
             placeholder: "Search pages and actions…",
           }}
-          notifications={DEMO_PAGES_ENABLED ? { unread: unreadNotifications > 0, onClick: () => router.push("/admin/notifications") } : false}
-          user={{
-            initials: initialsOf(name),
-            label: name,
-            items: [
-              // A platform role's switcher picks organizations, so its other roles are offered here.
-              ...(organization.isPlatform
-                ? assignments
-                    .filter((a) => a.id !== assignment?.id)
-                    .map((a) => ({ label: `Work as ${describeAssignment(a)}`, icon: <UserRoundCog />, onClick: () => void changeRole(a.id) }))
-                : []),
-              // Your own profile and password (Phase 10), for everyone signed in.
-              { label: "My profile", icon: <UserRound />, onClick: () => router.push("/admin/settings") },
-              ...(DEMO_PAGES_ENABLED ? [{ label: "Component library", icon: <Blocks />, onClick: () => router.push("/admin/components") }] : []),
-              {
-                label: "Sign out",
-                icon: <LogOut />,
-                danger: true,
-                separatorBefore: true,
-                // The session ends in the API client, which sends everyone listening back to sign-in.
-                onClick: async () => {
-                  await logout();
-                  toast.info("Signed out");
-                },
-              },
-            ],
-          }}
+          notifications={!reviewsOrganizers && DEMO_PAGES_ENABLED ? { unread: unreadNotifications > 0, onClick: () => router.push("/admin/notifications") } : false}
+          trailing={
+            reviewsOrganizers ? (
+              <>
+                <ApplicationNotices
+                  notice={applicationNotice}
+                  open={bellOpen}
+                  onOpenChange={setBellOpen}
+                  onSelect={(id) => router.push(id ? `/admin/organizer-applications/${id}` : "/admin/organizer-applications")}
+                />
+                <UserMenu initials={userMenu.initials} label={userMenu.label} items={userMenu.items} />
+              </>
+            ) : undefined
+          }
+          user={userMenu}
         />
       }
     >

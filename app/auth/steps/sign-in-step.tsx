@@ -30,8 +30,8 @@ type Mode = "code" | "password" | "team";
  */
 export function SignInStep({ next, go, challenge, setChallenge }: StepProps) {
   const router = useRouter();
-  // Back from a staff password reset: open on team sign-in, with the mobile filled in.
-  const [mode, setMode] = useState<Mode>(() => (challenge?.purpose === "staff-sign-in" ? "team" : "code"));
+  // Back from a staff password reset, or heading to the dashboard: open on team sign-in.
+  const [mode, setMode] = useState<Mode>(() => (challenge?.purpose === "staff-sign-in" || next?.startsWith("/admin") ? "team" : "code"));
   // Filled in when sign-up found an existing account and sent the person here.
   const [mobile, setMobile] = useState(() => (challenge?.mobile ? groupPhone(challenge.mobile) : ""));
   const [password, setPassword] = useState("");
@@ -203,6 +203,8 @@ export function SignInStep({ next, go, challenge, setChallenge }: StepProps) {
           New here? <StepLink onClick={() => go("sign-up")}>Create an account</StepLink>
           <br />
           On the team? <StepLink onClick={() => switchMode("team")}>Team sign-in</StepLink>
+          <br />
+          Run events? <StepLink onClick={() => go("organizer")}>Become an organizer</StepLink>
         </>
       }
     >

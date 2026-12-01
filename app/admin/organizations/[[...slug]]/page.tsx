@@ -1,6 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Can, useModuleAccess } from "@/components/ability-provider";
@@ -327,7 +328,16 @@ function OrganizationsView() {
                 actions={newOrganization("New organization")}
               />
             }
-            toolbarActions={newOrganization("New organization", true)}
+            toolbarActions={
+              <>
+                {isPlatform && (
+                  <Button asChild variant="secondary">
+                    <Link href="/admin/organizer-applications">Applications</Link>
+                  </Button>
+                )}
+                {newOrganization("New organization", true)}
+              </>
+            }
             className="rounded-none border-none shadow-none"
           />
         )}

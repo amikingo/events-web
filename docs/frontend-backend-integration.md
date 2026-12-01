@@ -271,3 +271,24 @@ The marketplace (`/`, `/events`, `/events/<organization>/<event>`) keeps its own
   it below 1280px) lists the month's or the chosen day's events with their photos, and an event opens its record. Events without a date aren't placed.
 - The API can't ask for a range of dates, so it reads every event page by page (`listAllEvents`).
 
+## Organizer onboarding
+
+- `/auth?step=organizer` (the *Organizer* tab of creating an account; *Become an organizer* in the header, footer,
+  phone menu and sign-in screen; `/organizers/register` redirects there): the five steps (Profile, Business,
+  Experience, Preferences, Agreement). Someone not signed in gives names, mobile and password in Profile; sending
+  creates the Cheche account (SMS code), or signs in to an existing one with that password. Then the status: waiting,
+  approved or rejected with the reason. Sending signs the person out, so a waiting application never looks like an
+  organizer sign-in. A draft stays in the tab's session storage; account and bank details are never
+  kept there.
+- Business step: licence upload (PDF, JPG, PNG, 5 MB; sent with the application, forgotten by a reload), TIN, city,
+  address, payout account and the contact's role. Needs the API's migration `20261215000000`.
+- For platform staff who may review them, the top bar's bell has a red dot while applications wait and lists them in a
+  panel (each opens its application); a new one shows a message with *Show*, which opens the panel. The dashboard asks every 30 seconds while it is on screen.
+- `/admin/organizer-applications` (platform roles; *Applications* on the Organizations page): list by status, read one,
+  approve (creates the organization with the applicant as Owner) or reject with a reason. The business licence has *View* (a
+  pop-up for PDF, JPEG or PNG) and *Download*.
+- `/auth?next=/admin…` opens on Team sign-in, also for a signed-in guest. The API's approval SMS links there and the
+  rejection SMS to `/organizers/register` (API setting `WEB_APP_URL`).
+- Needs events-api with `organizer_application` (its migration `20261214000000`). The terms in
+  `lib/organizer-application.ts` need legal review; change `TERMS_VERSION` with their wording.
+
