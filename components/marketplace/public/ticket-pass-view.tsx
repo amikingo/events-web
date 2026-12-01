@@ -4,6 +4,7 @@ import { CalendarDays, DoorOpen, MapPin, Ticket } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { EventTicket } from "@/components/checkout/event-ticket";
+import { EventCountdown } from "@/components/marketplace/event-countdown";
 import { AlertCard } from "@/components/ui/alert-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,6 +18,7 @@ import { getPublicVenuePin } from "@/lib/api/venue-locations";
 import type { VenuePin } from "@/lib/api/venue-locations";
 import { formatMomentFull, formatMomentShort } from "@/lib/ethiopian-datetime";
 import { usePublicTicketLook } from "@/lib/ticket-design-share";
+import { useRecheckOnFocus } from "@/lib/use-recheck-on-focus";
 
 /** A line of the pass details: an icon and its text. */
 function Line({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
@@ -37,6 +39,20 @@ export function TicketPassView({ code }: { code: string }) {
   const [state, setState] = useState<{ ticket: PublicTicket } | { missing: true } | { failed: true } | null>(null);
   const [cover, setCover] = useState<string | null>(null);
   const [pin, setPin] = useState<VenuePin | null>(null);
+
+  // Coming back to the tab rechecks the schedule (a reschedule or cancellation), silently: on failure the pass stays.
+  const [recheck, setRecheck] = useState(0);
+  useRecheckOnFocus(() => setRecheck((n) => n + 1));
+  useEffect(() => {
+    if (recheck === 0) return;
+    const controller = new AbortController();
+    getPublicTicket(code, controller.signal)
+      .then((ticket) => setState({ ticket }))
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 404) setState({ missing: true });
+      });
+    return () => controller.abort();
+  }, [code, recheck]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -99,6 +115,12 @@ export function TicketPassView({ code }: { code: string }) {
           </div>
           {event.display_status === "CANCELLED" && <AlertCard tone="danger" title="This event was cancelled" body="This ticket can't be used. The organizer will tell ticket holders what happens next." />}
           <div className="flex flex-col gap-2 border-t border-border pt-4">
+            <EventCountdown
+              view="ticket"
+              className="type-body"
+              panelClassName="pb-2"
+              schedule={{ cancelled: event.display_status === "CANCELLED", startsAt: event.starts_at, endsAt: event.ends_at, doorsOpenAt: event.doors_open_at }}
+            />
             <Line icon={<CalendarDays />}>{event.starts_at ? formatMomentFull(event.starts_at, zone) : "Date to be announced"}</Line>
             {doorsDiffer && <Line icon={<DoorOpen />}>Doors open {formatMomentShort(event.doors_open_at!, zone)}</Line>}
             {place && <Line icon={<MapPin />}>{place}</Line>}

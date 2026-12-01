@@ -5,6 +5,7 @@ import jsQR from "jsqr";
 import { ArrowLeft, Camera, CameraOff, CheckCircle2, CircleAlert, CircleX, DoorClosed, DoorOpen, RotateCcw, ScanLine } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { CountdownTiles } from "@/components/countdown-tiles";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { IconTile } from "@/components/ui/icon-tile";
@@ -14,6 +15,7 @@ import { ApiError, assetUrl } from "@/lib/api-client";
 import { checkIn } from "@/lib/api/check-ins";
 import type { CheckIn } from "@/lib/api/check-ins";
 import { describeApiError } from "@/lib/api/errors";
+import { countdownParts } from "@/lib/event-countdown";
 import type { StaffEvent } from "@/lib/api/events";
 import { getRegistrationSummary } from "@/lib/api/registrations";
 import { newIdempotencyKey } from "@/lib/checkout";
@@ -232,17 +234,7 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
           ? { title: "The event has ended", detail: "Tickets can't be used any more." }
           : null;
   /** What's left until the doors open, in days, hours, minutes and seconds (days only while there are some). */
-  const opensIn = (() => {
-    if (!opensAt || phase !== "before") return null;
-    const total = Math.max(0, Math.floor((Date.parse(opensAt) - now) / 1000));
-    const parts = [
-      { value: Math.floor(total / 86_400), label: "Days" },
-      { value: Math.floor((total % 86_400) / 3600), label: "Hours" },
-      { value: Math.floor((total % 3600) / 60), label: "Min" },
-      { value: total % 60, label: "Sec" },
-    ];
-    return parts[0]!.value > 0 ? parts : parts.slice(1);
-  })();
+  const opensIn = opensAt && phase === "before" ? countdownParts(Date.parse(opensAt) - now) : null;
   const ago = (at: number) => {
     const minutes = Math.floor((now - at) / 60_000);
     return minutes < 1 ? "Just now" : minutes < 60 ? `${minutes} min ago` : formatMomentShort(new Date(at).toISOString(), event.timezone);
@@ -308,17 +300,7 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
                       <div className="flex flex-col items-center gap-3">
                         <p className="type-label m-0 uppercase tracking-widest opacity-70">Doors open in</p>
                         {/* The countdown: one block per unit, ticking every second. */}
-                        <div className="flex items-start gap-2 sm:gap-3" role="timer" aria-live="off" aria-label={`Doors open ${doorsText ?? ""}`}>
-                          {opensIn.map((part, i) => (
-                            <div key={part.label} className="flex items-start gap-2 sm:gap-3">
-                              {i > 0 && <span className="pt-2 text-3xl font-semibold leading-none opacity-40 sm:text-5xl">:</span>}
-                              <div className="flex min-w-[64px] flex-col items-center gap-1.5 rounded-md bg-white/10 px-3 py-3 sm:min-w-[88px] sm:px-4">
-                                <span className="text-4xl font-semibold leading-none tabular-nums tracking-tight sm:text-6xl">{String(part.value).padStart(2, "0")}</span>
-                                <span className="type-label opacity-70">{part.label}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                        <CountdownTiles tone="dark" size="lg" parts={opensIn} label={`Doors open ${doorsText ?? ""}`} />
                         <p className="type-body-sm m-0 max-w-[360px] opacity-70">{doorsText}</p>
                       </div>
                     ) : (
