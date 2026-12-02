@@ -5,6 +5,7 @@ import { Container, EventGrid } from "@/components/marketplace/section";
 import { CheckoutForm } from "@/components/marketplace/public/checkout-form";
 import { formatPrice } from "@/lib/price";
 import { Card } from "@/components/ui/card";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { MonitorIcon } from "@/components/ui/icons";
 import { formatDateShort, formatMomentFull, formatMomentShort } from "@/lib/ethiopian-datetime";
 import { eventsService } from "@/lib/services/events-service";
@@ -38,6 +39,18 @@ function registrationClosedText(event: { endsAt: string; timezone?: string; regi
   return "Registration for this event has closed.";
 }
 
+/**
+ * The ticket panel's width on a laptop, sized to what each guest is asked (2 December 2026): the quick checkout keeps
+ * 400px, a short form 460px, and a longer one (4+ questions, or any multiple choice) 520px on wide screens (460px on
+ * a small laptop, so the event's details keep room), so its fields aren't squeezed. Whole class names, so Tailwind keeps them. On a phone or tablet the panel is full width anyway.
+ */
+function ticketColumn(questions: { kind: string }[] | undefined): string {
+  const asked = questions ?? [];
+  if (asked.length === 0) return "lg:grid-cols-[minmax(0,1fr)_400px]";
+  if (asked.length >= 4 || asked.some((question) => question.kind === "CHOICE")) return "lg:grid-cols-[minmax(0,1fr)_460px] xl:grid-cols-[minmax(0,1fr)_520px]";
+  return "lg:grid-cols-[minmax(0,1fr)_460px]";
+}
+
 /** Rendered on every request (no caching); an unknown event answers with a real 404 and the not-found screen. */
 export default async function EventPage({ params }: { params: Params }) {
   const detail = await eventsService.getBySlug(await keyOf(params));
@@ -48,7 +61,7 @@ export default async function EventPage({ params }: { params: Params }) {
     <>
       <EventHero event={event} venue={venue} city={city} categoryName={category.name} now={now} />
       <Container className="pb-28 pt-2 lg:pb-12">
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-12">
+        <div className={`grid gap-8 lg:gap-12 ${ticketColumn(event.registration?.questions)}`}>
           <div className="min-w-0">
             <EventNotices event={event} now={now} />
 
@@ -118,6 +131,10 @@ export default async function EventPage({ params }: { params: Params }) {
           <aside id="tickets" aria-label="Tickets" className="scroll-mt-24 lg:sticky lg:top-24 lg:self-start">
             <Card>
               <h2 className="m-0 type-h2 text-text">Tickets</h2>
+              {/* On a laptop the panel stays in view as the page scrolls; a form taller than the screen scrolls inside it
+                  (the scrollbar shows only when needed) and the "Tickets" heading stays put. On a phone or tablet it's
+                  part of the page. */}
+              <ScrollArea className="lg:-mr-3 lg:max-h-[calc(100dvh-12rem)] lg:pr-3">
               {/* While tickets are on sale the checkout lists them with prices; otherwise show what there will be. */}
               {!event.registration?.open && (event.registration?.ticketTypes.length ?? 0) > 0 && (
                 <ul className="m-0 mt-3 flex list-none flex-col divide-y divide-border rounded-md border border-border p-0" aria-label="Tickets">
@@ -145,6 +162,7 @@ export default async function EventPage({ params }: { params: Params }) {
                   {registrationClosedText(event, now)}
                 </p>
               )}
+              </ScrollArea>
             </Card>
           </aside>
         </div>
