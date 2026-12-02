@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight, Circle, CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -8,6 +9,7 @@ import { useSession } from "@/app/auth/session";
 import { HolderCard } from "@/components/checkout/holder-card";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Chip } from "@/components/ui/chip";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { Field } from "@/components/ui/field";
 import { NumberStepper } from "@/components/ui/number-stepper";
@@ -107,6 +109,8 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
   const [privacy, setPrivacy] = useState(false);
   const [errors, setErrors] = useState<{ tickets?: string; mobile?: string; privacy?: string }>({});
   const [holderErrors, setHolderErrors] = useState<Record<number, HolderErrors>>({});
+  // Several guests: whose form is open (their chip is selected).
+  const [active, setActive] = useState(0);
   const [failure, setFailure] = useState<string | string[] | null>(null);
   const [busy, setBusy] = useState(false);
   /** Price changes this form has already reloaded for. */
@@ -195,6 +199,49 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
   const withFallback = (index: number, draft: HolderDraft): HolderDraft =>
     index === 0 && !draft.phone.trim() && buyerMobileLabel ? { ...draft, phone: buyerMobileLabel } : draft;
 
+  /** One ticket: the buyer's own details. Several: ticket 1 is the buyer's when it holds their mobile. */
+  const guestLabel = (index: number) => (slots.length === 1 ? "Your details" : index === 0 && mobileInTicket1 ? "You" : `Guest ${index + 1}`);
+  // The guest whose form is open (one at a time when there are several), kept within the tickets chosen.
+  const current = Math.min(active, Math.max(slots.length - 1, 0));
+  /** A guest the last submit (or the API) flagged. */
+  const guestHasProblem = (index: number) =>
+    Boolean((holderErrors[index] && hasHolderErrors(holderErrors[index])) || (index === 0 && mobileInTicket1 && errors.mobile));
+  /** Filled in: something typed, and nothing the form can see is missing. */
+  function guestDone(index: number): boolean {
+    const slot = slots[index];
+    if (!slot) return false;
+    const draft = holders[slot.slot] ?? emptyHolder();
+    const typed =
+      [draft.firstName, draft.lastName, draft.phone, draft.email, draft.affiliation, draft.country, ...Object.values(draft.answers ?? {})].some((value) => value.trim()) ||
+      (index === 0 && mobileInTicket1 && phoneDigits(mobile).length > 0);
+    if (!typed) return false;
+    if (index === 0 && mobileInTicket1 && validatePhone(mobile)) return false;
+    return !hasHolderErrors(validateHolder(withFallback(index, draft), holderFields, questions));
+  }
+  /**
+   * Opens a guest. Going ahead marks every earlier guest still missing something required (their chip turns red and
+   * their fields show what's missing when the buyer goes back); going back marks nothing.
+   */
+  function openGuest(target: number) {
+    const marked: Record<number, HolderErrors> = {};
+    let mobileMissing: string | undefined;
+    slots.forEach((s, i) => {
+      if (i >= target) return;
+      const found = validateHolder(withFallback(i, holders[s.slot] ?? emptyHolder()), holderFields, questions);
+      if (hasHolderErrors(found)) marked[i] = found;
+      if (i === 0 && mobileInTicket1) mobileMissing = validatePhone(mobile);
+    });
+    if (Object.keys(marked).length > 0) setHolderErrors((e) => ({ ...e, ...marked }));
+    if (mobileMissing) setErrors((e) => ({ ...e, mobile: mobileMissing }));
+    setActive(target);
+  }
+
+  /** After a refused submit, open the first guest that needs fixing. */
+  function openFirstProblem(found: Record<number, HolderErrors>, mobileProblem: boolean) {
+    const first = mobileProblem && mobileInTicket1 ? 0 : slots.findIndex((_, i) => found[i] && hasHolderErrors(found[i]));
+    if (first >= 0) setActive(first);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     const nextHolderErrors: Record<number, HolderErrors> = {};
@@ -211,6 +258,7 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
     };
     setErrors(next);
     setHolderErrors(nextHolderErrors);
+    openFirstProblem(nextHolderErrors, Boolean(next.mobile));
     if (next.tickets || next.mobile || next.privacy || Object.keys(nextHolderErrors).length > 0) return;
     // A price changed but the page hasn't loaded the new one yet (a sleeping tab): load it before going on. Once per
     // change, so a browser clock that runs ahead can't block the form.
@@ -268,6 +316,7 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
       const placed = placeOrderIssues(error, offsets);
       if (placed) {
         setHolderErrors(placed.holders);
+        openFirstProblem(placed.holders, Boolean(placed.buyer));
         if (placed.buyer) setErrors((er) => ({ ...er, mobile: placed.buyer }));
         setFailure(placed.summary);
       } else if (error instanceof ApiError && error.code === "privacy_notice_outdated") {
@@ -376,14 +425,51 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
 
       {detailed && slots.length > 0 && (
         <div className="flex flex-col gap-3">
-          <p className="m-0 type-body-sm text-text-soft">Who&apos;s coming?</p>
-          {slots.map((s, i) => (
+          {/* Several guests: one form at a time, chosen from chips. Each chip says where that guest stands: not filled
+              yet (an empty circle), filled in (a green tick) or needs fixing (a red warning), with a count below. */}
+          {slots.length > 1 && (
+            <div className="flex flex-col gap-2">
+              <div role="group" aria-label="Guests" className="flex flex-wrap gap-2">
+                {slots.map((s, i) => {
+                  const problem = guestHasProblem(i);
+                  const done = !problem && guestDone(i);
+                  return (
+                    <Chip
+                      key={s.slot}
+                      selected={i === current}
+                      onClick={() => openGuest(i)}
+                      aria-label={`${guestLabel(i)}, ${problem ? "needs fixing" : done ? "filled in" : "not filled yet"}`}
+                    >
+                      {problem ? (
+                        <CircleAlert className="size-3.5 flex-none text-danger" aria-hidden="true" />
+                      ) : done ? (
+                        <CircleCheck className="size-3.5 flex-none text-success-text" aria-hidden="true" />
+                      ) : (
+                        <Circle className="size-3.5 flex-none text-text-faint" aria-hidden="true" />
+                      )}
+                      {guestLabel(i)}
+                    </Chip>
+                  );
+                })}
+              </div>
+              <p className="m-0 type-body-sm text-text-soft" aria-live="polite">
+                {(() => {
+                  const filled = slots.filter((_, i) => !guestHasProblem(i) && guestDone(i)).length;
+                  const unfinished = slots.map((_, i) => i).filter((i) => guestHasProblem(i));
+                  const names = unfinished.map(guestLabel);
+                  const list = names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+                  return `${filled} of ${slots.length} guests filled in${unfinished.length ? ` · ${list} still ${unfinished.length === 1 ? "needs" : "need"} details` : ""}`;
+                })()}
+              </p>
+            </div>
+          )}
+          {slots.map((s, i) =>
+            i !== current ? null : (
             <HolderCard
               key={s.slot}
               index={i}
               ticketTypeName={s.name}
-              // One ticket: the buyer's own details. Several: ticket 1 is the buyer's when it holds their mobile.
-              heading={slots.length === 1 ? "Your details" : i === 0 && mobileInTicket1 ? "You" : `Guest ${i + 1}`}
+              heading={guestLabel(i)}
               fields={holderFields}
               questions={questions}
               value={holders[s.slot] ?? emptyHolder()}
@@ -410,7 +496,16 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
               stacked
               collapseOptional
             />
-          ))}
+            ),
+          )}
+          {current < slots.length - 1 && (
+            <div className="flex justify-end">
+              <Button type="button" variant="secondary" onClick={() => openGuest(current + 1)}>
+                Next guest
+                <ArrowRight className="size-4" />
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

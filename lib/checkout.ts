@@ -33,7 +33,7 @@ export const emptyHolder = (): HolderDraft => ({ firstName: "", lastName: "", ph
 const customOf = (questions: AttendeeQuestion[]) => questions.filter((question) => question.kind !== "BUILT_IN");
 
 /** Whether a holder's errors say anything (a built-in detail or an answer). */
-export const hasHolderErrors = (errors: HolderErrors) => HOLDER_KEYS.some((key) => errors[key]) || Object.keys(errors.answers ?? {}).length > 0;
+export const hasHolderErrors = (errors: HolderErrors) => HOLDER_KEYS.some((key) => errors[key]) || Object.values(errors.answers ?? {}).some(Boolean);
 
 /** The API's holder field (`affiliation_name`) → the draft key, for showing its issues on the right box. */
 const API_FIELD_TO_KEY: Record<string, HolderKey> = {
