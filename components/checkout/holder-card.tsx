@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Combobox } from "@/components/ui/combobox";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Pill } from "@/components/ui/pill";
 import { RadioGroup, RadioItem } from "@/components/ui/radio-group";
 import { TextLink } from "@/components/ui/text-link";
 import type { HolderFields } from "@/lib/api/events";
@@ -23,9 +24,11 @@ const regionName = (code: string) => {
 };
 
 interface HolderCardProps {
-  /** 0-based; shown as "Ticket 1". */
+  /** 0-based; the card is "Guest 1" unless `heading` says otherwise. */
   index: number;
   ticketTypeName: string;
+  /** Who the card is for, in the buyer's words: "Your details" (one ticket), "You" (the buyer's own), "Guest 2". */
+  heading?: string;
   fields: HolderFields;
   /**
    * The visible questions in the order the organizer set (2 December 2026): built-in details and the event's own short
@@ -60,13 +63,15 @@ function defaultQuestions(fields: HolderFields): AttendeeQuestion[] {
 }
 
 /**
- * One ticket's guest: "Ticket 1 · General Admission", then what the event asks each guest, in the organizer's order.
+ * One ticket's guest: who it's for ("You", "Guest 2") with the ticket type as a tag, then what the event asks each
+ * guest, in the organizer's order.
  * Required ones are marked, optional ones say so, hidden ones aren't shown. Used by the public checkout and staff
  * "Issue tickets".
  */
 export function HolderCard({
   index,
   ticketTypeName,
+  heading: title,
   fields,
   questions,
   value,
@@ -86,15 +91,20 @@ export function HolderCard({
   const id = (key: string) => `holder-${index}-${key}`;
   const required = (key: HolderKey) => settingFor(fields, key) === "REQUIRED";
   const hint = (key: HolderKey) => (required(key) ? undefined : "Optional.");
+  const name = title ?? `Guest ${index + 1}`;
+  // Who it's for, with the ticket type as a small tag beside it.
   const heading = (
-    <p className="type-body m-0 font-semibold text-text">
-      Ticket {index + 1} · {ticketTypeName}
-    </p>
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="type-body m-0 font-semibold text-text">{name}</p>
+      <Pill tone="neutral" size="sm">
+        {ticketTypeName}
+      </Pill>
+    </div>
   );
 
   if (asked.length === 0) {
     return (
-      <section aria-label={`Ticket ${index + 1}`} className="rounded-md border border-border bg-surface-2 px-4 py-3">
+      <section aria-label={`${name}, ${ticketTypeName}`} className="flex flex-col gap-1 rounded-md border border-border bg-surface-2 px-4 py-3">
         {heading}
         <p className="type-body-sm m-0 text-text-soft">This event doesn&apos;t ask for guests&apos; names: the ticket is unnamed.</p>
       </section>
@@ -179,7 +189,7 @@ export function HolderCard({
   }
 
   return (
-    <section aria-label={`Ticket ${index + 1}`} className="flex flex-col gap-4 rounded-md border border-border p-4">
+    <section aria-label={`${name}, ${ticketTypeName}`} className="flex flex-col gap-4 rounded-md border border-border p-4">
       {heading}
       {asked.map(render)}
       {foldedKeys.length > 0 && (

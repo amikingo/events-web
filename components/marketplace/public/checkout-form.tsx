@@ -376,12 +376,14 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
 
       {detailed && slots.length > 0 && (
         <div className="flex flex-col gap-3">
-          <p className="m-0 type-body-sm text-text-soft">Who is each ticket for?</p>
+          <p className="m-0 type-body-sm text-text-soft">Who&apos;s coming?</p>
           {slots.map((s, i) => (
             <HolderCard
               key={s.slot}
               index={i}
               ticketTypeName={s.name}
+              // One ticket: the buyer's own details. Several: ticket 1 is the buyer's when it holds their mobile.
+              heading={slots.length === 1 ? "Your details" : i === 0 && mobileInTicket1 ? "You" : `Guest ${i + 1}`}
               fields={holderFields}
               questions={questions}
               value={holders[s.slot] ?? emptyHolder()}
