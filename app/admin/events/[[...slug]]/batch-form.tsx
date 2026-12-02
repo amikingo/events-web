@@ -63,8 +63,13 @@ export function BatchForm({ event, onDone, onOrders }: { event: StaffEvent; onDo
   const shownPrice = price ?? (type ? (isFreePrice(type.effective_price) ? "" : type.effective_price.replace(/\.00$/, "")) : "");
   const count = Number(quantity) || 0;
   const currency = type?.currency ?? active[0]?.currency ?? "ETB";
-  // Blank tickets need every attendee detail to be optional (a Quick event asks for none).
-  const required = event.registration_mode === "DETAILED" ? Object.entries(event.holder_fields).filter(([, v]) => v === "REQUIRED").map(([k]) => DETAIL_NAMES[k] ?? k) : [];
+  // Blank tickets need every question of the event's registration form to be optional or hidden (2 December 2026: a
+  // required question of its own, like a session choice, counts too). An older API without the form: its settings.
+  const required = event.registration_form
+    ? event.registration_form.questions.filter((question) => question.setting === "REQUIRED").map((question) => (question.kind === "BUILT_IN" ? (DETAIL_NAMES[question.id] ?? question.id) : question.prompt))
+    : event.registration_mode === "DETAILED"
+      ? Object.entries(event.holder_fields).filter(([, v]) => v === "REQUIRED").map(([k]) => DETAIL_NAMES[k] ?? k)
+      : [];
 
   const issue = useMutation({
     mutationFn: () => issueBatch(orgId, event.id, { ticket_type_id: typeId, quantity: count, price_amount: shownPrice.trim() || "0" }, key),
@@ -125,7 +130,7 @@ export function BatchForm({ event, onDone, onOrders }: { event: StaffEvent; onDo
 
       {required.length > 0 && (
         <ErrorBanner>
-          This event requires each attendee&apos;s {required.join(", ")}, so blank tickets can&apos;t be printed. Issue tickets to each guest, then print them from their order.{" "}
+          Each attendee has to answer {required.length === 1 ? "this" : "these"}: {required.join("; ")}. So blank tickets can&apos;t be printed. Issue tickets to each guest, then print them from their order.{" "}
           <TextLink onClick={onOrders}>Issue tickets</TextLink>
         </ErrorBanner>
       )}

@@ -6,7 +6,7 @@ import { Suspense, useState } from "react";
 import { NoOrganization, useOrganizationId } from "@/app/admin/_components/organization-scope";
 import { Can, useModuleAccess } from "@/components/ability-provider";
 import { Avatar } from "@/components/ui/avatar";
-import { Send } from "lucide-react";
+import { ClipboardList, Send } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { AlertCard } from "@/components/ui/alert-card";
@@ -45,6 +45,9 @@ import { BatchPage } from "./batch-page";
 import { PrintedTicketsTab, batchBlockedReason, batchPath, newBatchPath } from "./printed-tickets-tab";
 import { RegistrationsTab } from "./registrations-tab";
 import { TicketDesignPage } from "./ticket-design-page";
+import { saveEventForm } from "@/lib/api/registration-forms";
+import { asksAttendees, formSummary, toFormInput } from "@/lib/registration-form";
+import { RegistrationFormsPage } from "./registration-forms-page";
 
 const BASE = "/admin/events";
 const MODULE = MODULE_CODES.EVENTS;
@@ -132,7 +135,9 @@ function EventsView({ organizationId }: { organizationId: string }) {
   // A record opened by link may not be on the current page: load it on its own.
   // /events/calendar is the month view, not an event called "calendar".
   const onCalendar = pathname === `${BASE}/calendar`;
-  const openId = !onCalendar && (location.mode === "page" || location.mode === "edit") ? String(location.id) : null;
+  // /events/forms: the saved registration forms (2 December 2026), not an event called "forms".
+  const onForms = pathname === `${BASE}/forms` || pathname.startsWith(`${BASE}/forms/`);
+  const openId = !onCalendar && !onForms && (location.mode === "page" || location.mode === "edit") ? String(location.id) : null;
   const onPage = list.data?.data.some((e) => e.id === openId) ?? false;
   const detail = useQuery({
     queryKey: eventQk.detail(organizationId, openId ?? ""),
@@ -233,6 +238,11 @@ function EventsView({ organizationId }: { organizationId: string }) {
       onValueChange={(view) => go(view === "calendar" ? `${BASE}/calendar` : BASE)}
     />
   );
+
+  if (onForms) {
+    const formId = pathname.slice(`${BASE}/forms`.length).split("/").filter(Boolean)[0] ?? null;
+    return <RegistrationFormsPage organizationId={organizationId} formId={formId} onOpen={(id) => go(id ? `${BASE}/forms/${id}` : `${BASE}/forms`)} onBack={() => go(BASE)} />;
+  }
 
   if (onCalendar) {
     return (
@@ -348,7 +358,7 @@ function EventsView({ organizationId }: { organizationId: string }) {
         clients={clients}
         scheduleLocked={existing?.status === "PUBLISHED" && (editSummary.data?.checked_in ?? 0) > 0}
         onCancel={() => go(existing ? `${BASE}/${existing.id}` : BASE)}
-        onSubmit={async (input, cover) => {
+        onSubmit={async (input, cover, form) => {
           let savedEvent: StaffEvent;
           try {
             if (existing) {
@@ -377,9 +387,20 @@ function EventsView({ organizationId }: { organizationId: string }) {
               coverFailed = e;
             }
           }
+          // 2 December 2026: the event's own copy of its registration form, saved after the event itself.
+          let formFailed: unknown = null;
+          if (form) {
+            try {
+              await saveEventForm(organizationId, savedEvent.id, toFormInput(form));
+              saved();
+            } catch (e) {
+              formFailed = e;
+            }
+          }
           if (existing) toast.success("Changes saved");
           else toast.success("Event created", { body: "It's a draft with a General Admission ticket. Publish it when it's ready." });
           if (coverFailed) toast.error("The photo didn't upload", { body: `${describeApiError(coverFailed, "event")} Add it again from the Cover tab.` });
+          if (formFailed) toast.error("The registration form wasn't saved", { body: `${describeApiError(formFailed, "form")} Open Edit event to try again.` });
           go(`${BASE}/${savedEvent.id}`);
         }}
       />
@@ -461,6 +482,10 @@ function EventsView({ organizationId }: { organizationId: string }) {
               <Button variant="secondary" onClick={() => go("/admin/venues")}>
                 <BuildingIcon className="size-4" />
                 Venues
+              </Button>
+              <Button variant="secondary" onClick={() => go(`${BASE}/forms`)}>
+                <ClipboardList className="size-4" />
+                Registration forms
               </Button>
               {newEvent("New event", true)}
             </>
@@ -610,8 +635,16 @@ function EventsView({ organizationId }: { organizationId: string }) {
               <DetailCard
                 title="Registration"
                 rows={[
-                  { label: "How people register", value: e.registration_mode === "QUICK" ? "Quick: one mobile per order, tickets can be unnamed" : "Detailed: each guest's details" },
-                  ...(e.registration_mode === "QUICK" ? [] : [{ label: "Guest details", value: guestDetailsSummary(e.holder_fields) }]),
+                  // 2 December 2026: the event's registration form (one for all its ticket types).
+                  e.registration_form
+                    ? {
+                        label: "Attendee questions",
+                        value: asksAttendees(e.registration_form)
+                          ? `${formSummary(e.registration_form)}${e.registration_form.source.name ? ` · based on ${e.registration_form.source.name}` : ""}`
+                          : "None: the buyer's mobile once, tickets can be unnamed",
+                      }
+                    : { label: "How people register", value: e.registration_mode === "QUICK" ? "Quick: one mobile per order, tickets can be unnamed" : "Detailed: each guest's details" },
+                  ...(e.registration_form || e.registration_mode === "QUICK" ? [] : [{ label: "Guest details", value: guestDetailsSummary(e.holder_fields) }]),
                   { label: "Per mobile number", value: e.purchase_limit_per_mobile ? `Up to ${formatNumber(e.purchase_limit_per_mobile)} tickets` : "No limit" },
                   { label: "Sign-ups open", value: e.registration_opens_at ? full(e.registration_opens_at, e.timezone) : "When published" },
                   { label: "Sign-ups close", value: e.registration_closes_at ? full(e.registration_closes_at, e.timezone) : "When the event ends" },

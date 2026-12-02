@@ -220,6 +220,7 @@ export async function loadEventDetail(organizationSlug: string, eventSlug: strin
       mode: detail.registration_mode,
       purchaseLimit: detail.purchase_limit_per_mobile,
       holderFields: detail.holder_fields,
+      ...(detail.registration_form ? { questions: detail.registration_form.questions } : {}),
     },
   };
   const placed = venueOf(detail);

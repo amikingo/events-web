@@ -2,6 +2,7 @@ import { ApiError } from "@/lib/api-client";
 import { describeApiError } from "@/lib/api/errors";
 import type { HolderFieldSetting, HolderFields } from "@/lib/api/events";
 import type { HolderInput } from "@/lib/api/orders";
+import type { AttendeeQuestion } from "@/lib/registration-form";
 
 /**
  * Checkout rules shared by the public ticket form and staff "Issue tickets" (Phase 7). The forms differ in how they
@@ -11,7 +12,7 @@ import type { HolderInput } from "@/lib/api/orders";
 /** At most this many tickets in one order, across every ticket type. */
 export const MAX_TICKETS_PER_ORDER = 20;
 
-/** One ticket's holder details as typed. */
+/** One ticket's holder details as typed, and its answers to the event's own questions (question key → text or option key). */
 export interface HolderDraft {
   firstName: string;
   lastName: string;
@@ -19,11 +20,20 @@ export interface HolderDraft {
   email: string;
   affiliation: string;
   country: string;
+  answers?: Record<string, string>;
 }
-export type HolderKey = keyof HolderDraft;
-export type HolderErrors = Partial<Record<HolderKey, string>>;
+export type HolderKey = "firstName" | "lastName" | "phone" | "email" | "affiliation" | "country";
+export type HolderErrors = Partial<Record<HolderKey, string>> & { answers?: Record<string, string> };
 
-export const emptyHolder = (): HolderDraft => ({ firstName: "", lastName: "", phone: "", email: "", affiliation: "", country: "" });
+const HOLDER_KEYS: HolderKey[] = ["firstName", "lastName", "phone", "email", "affiliation", "country"];
+
+export const emptyHolder = (): HolderDraft => ({ firstName: "", lastName: "", phone: "", email: "", affiliation: "", country: "", answers: {} });
+
+/** The event's own questions (short text, multiple choice) among the visible ones. */
+const customOf = (questions: AttendeeQuestion[]) => questions.filter((question) => question.kind !== "BUILT_IN");
+
+/** Whether a holder's errors say anything (a built-in detail or an answer). */
+export const hasHolderErrors = (errors: HolderErrors) => HOLDER_KEYS.some((key) => errors[key]) || Object.keys(errors.answers ?? {}).length > 0;
 
 /** The API's holder field (`affiliation_name`) → the draft key, for showing its issues on the right box. */
 const API_FIELD_TO_KEY: Record<string, HolderKey> = {
@@ -59,7 +69,7 @@ const PHONE = /^\+?[0-9][0-9 ()-]{5,30}$/;
  * What the form can tell before sending. Required details must be given; a guest profile needs a first name, so any
  * other detail without one is refused by the API (`required_with_details`), and the form says so first.
  */
-export function validateHolder(draft: HolderDraft, fields: HolderFields): HolderErrors {
+export function validateHolder(draft: HolderDraft, fields: HolderFields, questions: AttendeeQuestion[] = []): HolderErrors {
   const errors: HolderErrors = {};
   const keys: HolderKey[] = ["firstName", "phone", "email", "affiliation", "country"];
   for (const key of keys) {
@@ -69,11 +79,17 @@ export function validateHolder(draft: HolderDraft, fields: HolderFields): Holder
   if (draft.phone.trim() && !PHONE.test(draft.phone.trim())) errors.phone = "Use digits, spaces and + - ( ) only.";
   const otherDetails = [draft.lastName, draft.phone, draft.email, draft.affiliation, draft.country].some((v) => v.trim());
   if (!errors.firstName && !draft.firstName.trim() && otherDetails) errors.firstName = "Give this guest's first name too.";
+  // The event's own questions: required ones need an answer (a choice is always one of its options here).
+  for (const question of customOf(questions)) {
+    if (question.setting === "REQUIRED" && !(draft.answers?.[question.key] ?? "").trim()) {
+      errors.answers = { ...errors.answers, [question.key]: question.kind === "CHOICE" ? "Choose an answer." : "Answer this question." };
+    }
+  }
   return errors;
 }
 
 /** The holder as the API takes it: hidden details never sent (the API refuses them), empty ones left out. */
-export function toHolderInput(draft: HolderDraft, fields: HolderFields): HolderInput {
+export function toHolderInput(draft: HolderDraft, fields: HolderFields, questions: AttendeeQuestion[] = []): HolderInput {
   const holder: HolderInput = {};
   const put = (key: HolderKey, value: string) => {
     if (settingFor(fields, key) === "HIDDEN" || !value.trim()) return;
@@ -84,7 +100,10 @@ export function toHolderInput(draft: HolderDraft, fields: HolderFields): HolderI
     if (key === "affiliation") holder.affiliation_name = value.trim();
     if (key === "country") holder.country = value.trim();
   };
-  (Object.keys(draft) as HolderKey[]).forEach((key) => put(key, draft[key]));
+  HOLDER_KEYS.forEach((key) => put(key, draft[key]));
+  // Answers only to the visible own questions, and only the ones given.
+  const answers = Object.fromEntries(customOf(questions).map((question) => [question.key, (draft.answers?.[question.key] ?? "").trim()]).filter(([, value]) => value));
+  if (Object.keys(answers).length > 0) holder.answers = answers;
   return holder;
 }
 
@@ -104,6 +123,16 @@ export function placeOrderIssues(
   let buyer: string | undefined;
   for (const issue of issues) {
     const path = issue.path ?? "";
+    // 2 December 2026: an answer to the event's own question, `body.items.0.holders.1.answers.{questionKey}`.
+    const answer = /^body\.items\.(\d+)\.holders\.(\d+)\.answers\.(.+)$/.exec(path);
+    if (answer) {
+      const ticket = (offsets[Number(answer[1])] ?? 0) + Number(answer[2]);
+      const text =
+        issue.code === "required" ? "Answer this question." : issue.code === "invalid_choice" ? "Choose one of the listed answers." : "This event doesn't ask this question any more.";
+      holders[ticket] = { ...holders[ticket], answers: { ...holders[ticket]?.answers, [answer[3]!]: text } };
+      summary.push(issue.message ?? `Ticket ${ticket + 1}: ${text.toLowerCase()}`);
+      continue;
+    }
     const holder = /^body\.items\.(\d+)\.holders\.(\d+)\.(\w+)$/.exec(path);
     if (holder) {
       const ticket = (offsets[Number(holder[1])] ?? 0) + Number(holder[2]);

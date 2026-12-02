@@ -15,6 +15,7 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { Modal, ModalBody, ModalFooter, ModalHeader } from "@/components/ui/modal";
 import { isValidEthiopianPhone, PhoneInput } from "@/components/ui/phone-input";
 import { ProgressBar } from "@/components/ui/progress-bar";
+import { RadioGroup, RadioItem } from "@/components/ui/radio-group";
 import { RecordRows } from "@/components/ui/record-view";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SelectCard } from "@/components/ui/select-card";
@@ -46,7 +47,9 @@ import { BUYER_MOBILE_REQUIRED, nationalMobile } from "@/lib/checkout";
 import { formatPrice, isFreePrice } from "@/lib/price";
 import { useAtTime } from "@/lib/use-at-time";
 import { formatMomentShort } from "@/lib/ethiopian-datetime";
+import { attendeeQuestions } from "@/lib/registration-form";
 import { ReturnTicketDialog } from "./return-ticket";
+import { answersText, FormAnswers } from "@/components/checkout/form-answers";
 
 const PAGE_SIZE = 20;
 /** `+251911…`, `0911…` or `911…` with any spaces: an Ethiopian mobile, which a capped event counts places by. */
@@ -73,11 +76,18 @@ function RegisterForm({ event, ticketTypes, onDone }: RegisterFormProps) {
   const queryClient = useQueryClient();
   const orgId = event.organization_id;
   const [mode, setMode] = useState<"new" | "existing">("new");
-  const [fields, setFields] = useState({ firstName: "", lastName: "", phone: "", email: "" });
+  const [fields, setFields] = useState({ firstName: "", lastName: "", phone: "", email: "", affiliation: "" });
+  // 2 December 2026: the event's registration form. A new guest gives the organization when it's asked; everyone
+  // answers the event's own questions (the API applies the same rules as checkout).
+  const asked = attendeeQuestions(event.registration_form);
+  const affiliationQuestion = asked.find((question) => question.kind === "BUILT_IN" && question.key === "affiliation");
+  const ownQuestions = asked.filter((question) => question.kind !== "BUILT_IN");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [answerErrors, setAnswerErrors] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<Person | null>(null);
   const [ticketTypeId, setTicketTypeId] = useState("");
-  const [errors, setErrors] = useState<{ firstName?: string; phone?: string; person?: string; ticket?: string }>({});
+  const [errors, setErrors] = useState<{ firstName?: string; phone?: string; affiliation?: string; person?: string; ticket?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
   // An event with a per-mobile limit counts every place against an Ethiopian mobile, so one is always needed (Phase 8).
   const capped = Boolean(event.purchase_limit_per_mobile);
@@ -117,9 +127,14 @@ function RegisterForm({ event, ticketTypes, onDone }: RegisterFormProps) {
                   last_name: fields.lastName.trim() || null,
                   phone: fields.phone ? `+251${fields.phone.replace(/\D/g, "")}` : null,
                   email: fields.email.trim() || null,
+                  ...(affiliationQuestion && fields.affiliation.trim() ? { affiliation_name: fields.affiliation.trim() } : {}),
                 },
               }),
           ...(ticketTypes.length > 1 ? { ticket_type_id: ticketTypeId } : {}),
+          ...(() => {
+            const given = Object.fromEntries(ownQuestions.map((question) => [question.key, (answers[question.key] ?? "").trim()]).filter(([, value]) => value));
+            return Object.keys(given).length > 0 ? { answers: given } : {};
+          })(),
         },
         crypto.randomUUID(),
       ),
@@ -131,7 +146,15 @@ function RegisterForm({ event, ticketTypes, onDone }: RegisterFormProps) {
       onDone();
     },
     onError: (error) => {
-      const issues = error instanceof ApiError ? ((error.details as { issues?: { code?: string }[] } | undefined)?.issues ?? []) : [];
+      const issues = error instanceof ApiError ? ((error.details as { issues?: { code?: string; path?: string }[] } | undefined)?.issues ?? []) : [];
+      // Answers the API refused land on their own question.
+      const refused = Object.fromEntries(
+        issues
+          .map((issue) => [/^body\.answers\.(.+)$/.exec(issue.path ?? "")?.[1], issue.code === "invalid_choice" ? "Choose one of the listed answers." : "Answer this question."] as const)
+          .filter(([key]) => key),
+      ) as Record<string, string>;
+      if (Object.keys(refused).length > 0) setAnswerErrors(refused);
+      if (issues.some((issue) => issue.path === "body.person.affiliation_name")) setErrors((e) => ({ ...e, affiliation: "Enter their organization or affiliation." }));
       if (error instanceof ApiError && error.code === "payment_required") {
         void ticketDetails.refetch();
         setNeedsOrder(true);
@@ -166,9 +189,14 @@ function RegisterForm({ event, ticketTypes, onDone }: RegisterFormProps) {
             ? "This event limits tickets per mobile number, and this guest has no Ethiopian mobile. Add one to their profile first."
             : undefined,
       ticket: issuable.length === 0 ? "Paid tickets go through checkout." : ticketTypes.length > 1 && !ticketTypeId ? "Choose a ticket type." : undefined,
+      affiliation: mode === "new" && affiliationQuestion?.setting === "REQUIRED" && !fields.affiliation.trim() ? "Enter their organization or affiliation." : undefined,
     };
+    const missing = Object.fromEntries(
+      ownQuestions.filter((question) => question.setting === "REQUIRED" && !(answers[question.key] ?? "").trim()).map((question) => [question.key, question.kind === "CHOICE" ? "Choose an answer." : "Answer this question."]),
+    );
     setErrors(next);
-    if (next.firstName || next.phone || next.person || next.ticket) return;
+    setAnswerErrors(missing);
+    if (next.firstName || next.phone || next.person || next.ticket || next.affiliation || Object.keys(missing).length > 0) return;
     setFailure(null);
     register.mutate();
   }
@@ -224,6 +252,11 @@ function RegisterForm({ event, ticketTypes, onDone }: RegisterFormProps) {
             <Field label="Email" htmlFor="rg-email">
               <Input id="rg-email" type="email" value={fields.email} onChange={(e) => setFields((f) => ({ ...f, email: e.target.value }))} autoComplete="off" />
             </Field>
+            {affiliationQuestion && (
+              <Field label="Organization or affiliation" htmlFor="rg-affiliation" required={affiliationQuestion.setting === "REQUIRED"} error={errors.affiliation} hint={affiliationQuestion.setting === "REQUIRED" ? undefined : "Optional."}>
+                <Input id="rg-affiliation" value={fields.affiliation} error={!!errors.affiliation} onChange={(e) => setFields((f) => ({ ...f, affiliation: e.target.value }))} autoComplete="off" />
+              </Field>
+            )}
           </div>
         ) : picked ? (
           <Field label="Guest" error={errors.person}>
@@ -270,6 +303,28 @@ function RegisterForm({ event, ticketTypes, onDone }: RegisterFormProps) {
             )}
           </Field>
         )}
+
+        {ownQuestions.map((question) => {
+          const required = question.setting === "REQUIRED";
+          const error = answerErrors[question.key];
+          const setAnswer = (value: string) => {
+            setAnswers((a) => ({ ...a, [question.key]: value }));
+            if (error) setAnswerErrors((e) => ({ ...e, [question.key]: "" }));
+          };
+          return question.kind === "TEXT" ? (
+            <Field key={question.key} label={question.prompt ?? ""} htmlFor={`rg-q-${question.key}`} required={required} error={error || undefined} hint={required ? undefined : "Optional."}>
+              <Input id={`rg-q-${question.key}`} maxLength={500} value={answers[question.key] ?? ""} error={!!error} onChange={(e) => setAnswer(e.target.value)} autoComplete="off" />
+            </Field>
+          ) : (
+            <Field key={question.key} label={question.prompt ?? ""} required={required} error={error || undefined} hint={required ? undefined : "Optional."}>
+              <RadioGroup aria-label={question.prompt ?? undefined} value={answers[question.key] ?? ""} onValueChange={setAnswer}>
+                {(question.options ?? []).map((option) => (
+                  <RadioItem key={option.key} value={option.key} label={option.label} />
+                ))}
+              </RadioGroup>
+            </Field>
+          );
+        })}
 
         {showTicketChoice && (
           <Field label="Ticket type" required error={errors.ticket} hint={issuable.length === 0 ? "This event only has paid ticket types. Paid tickets go through checkout." : undefined}>
@@ -474,6 +529,7 @@ export function RegistrationsTab({
   const initials = (r: Registration) =>
     r.person ? `${r.person.first_name[0] ?? ""}${r.person.last_name?.[0] ?? ""}`.toUpperCase() || "?" : "?";
 
+  const asksOwnQuestions = attendeeQuestions(event.registration_form).some((question) => question.kind !== "BUILT_IN");
   const columns: ColumnDef<Registration>[] = [
     {
       key: "guest",
@@ -535,6 +591,10 @@ export function RegistrationsTab({
         ),
     },
     { key: "sms", header: "SMS", filterValue: (r) => r.confirmation?.status ?? "none", render: (r) => (r.confirmation ? <StatusPill kind="message" status={r.confirmation.status} /> : <span className="type-body-sm text-text-faint">None</span>) },
+    // 2 December 2026: answers to the event's own questions, when it asks any (or a guest answered before a change).
+    ...(asksOwnQuestions || rows.some((r) => (r.answers?.length ?? 0) > 0)
+      ? [{ key: "answers", header: "Answers", filterValue: (r: Registration) => answersText(r.answers), render: (r: Registration) => <FormAnswers answers={r.answers} /> }]
+      : []),
     { key: "status", header: "Status", filterValue: (r) => r.status, render: (r) => <StatusPill kind="registration" status={r.status} /> },
   ];
 

@@ -187,6 +187,11 @@ export interface EventRegistration {
   /** Most tickets one mobile may hold at this event, across every order; null = no limit. */
   purchaseLimit: number | null;
   holderFields: { name: HolderSetting; mobile: HolderSetting; email: HolderSetting; affiliation: HolderSetting; country: HolderSetting };
+  /**
+   * 2 December 2026: what each ticket holder is asked, in the organizer's order (visible questions only): built-in
+   * details and the event's own short-text and multiple-choice questions. Missing from an older API: the built-ins.
+   */
+  questions?: { key: string; kind: "BUILT_IN" | "TEXT" | "CHOICE"; prompt: string | null; setting: HolderSetting; options: { key: string; label: string }[] | null }[];
 }
 
 export type HolderSetting = "REQUIRED" | "OPTIONAL" | "HIDDEN";

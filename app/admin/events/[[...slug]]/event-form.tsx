@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Globe, ImagePlus, Link2, ListChecks, MapPin, Ticket, UserRound, Users, Zap } from "lucide-react";
+import { CalendarClock, Globe, ImagePlus, Link2, MapPin, Ticket, UserRound, Users } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { EventCover } from "@/components/marketplace/event-cover";
@@ -15,15 +15,17 @@ import { Input, InputAddon, InputGroup } from "@/components/ui/input";
 import { Pill } from "@/components/ui/pill";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
-import { SelectCard } from "@/components/ui/select-card";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { assetUrl } from "@/lib/api-client";
 import type { Client } from "@/lib/api/clients";
-import { DEFAULT_HOLDER_FIELDS } from "@/lib/api/events";
-import type { EventInput, EventVisibility, HolderFieldSetting, HolderFields, RegistrationMode, StaffEvent } from "@/lib/api/events";
+import type { EventInput, EventVisibility, StaffEvent } from "@/lib/api/events";
+import type { RegistrationForm } from "@/lib/api/registration-forms";
 import type { Venue } from "@/lib/api/venues";
 import { formatInZone, isoToZonedLocal, zonedLocalToIso } from "@/lib/timezone";
+import { blankForm, formProblems } from "@/lib/registration-form";
+import { CategoryTiles } from "./category-tiles";
+import { RegistrationFormSection } from "./registration-form-section";
 import { VenueField } from "./venue-field";
 
 /** What the form holds: times as wall-clock `YYYY-MM-DDTHH:mm` in the event's timezone, numbers as typed. */
@@ -40,28 +42,12 @@ interface Values {
   visibility: EventVisibility;
   venueId: string;
   clientId: string;
-  registrationMode: RegistrationMode;
-  /** One value per guest detail, so "Save changes" only turns on when a setting really changed. */
-  holderName: HolderFieldSetting;
-  holderMobile: HolderFieldSetting;
-  holderEmail: HolderFieldSetting;
-  holderAffiliation: HolderFieldSetting;
-  holderCountry: HolderFieldSetting;
   purchaseLimit: string;
   /** Printed tickets: false is a paper-only event (no new public checkout). */
   onlineSales: boolean;
   /** Phase 9: when the doors open; empty = at the start. */
   doorsAt: string;
 }
-
-/** The guest details a Detailed event can ask for, in the order the form shows them. */
-const HOLDER_ROWS = [
-  { key: "holderName", field: "name", label: "Name" },
-  { key: "holderMobile", field: "mobile", label: "Mobile" },
-  { key: "holderEmail", field: "email", label: "Email" },
-  { key: "holderAffiliation", field: "affiliation", label: "Organization or affiliation" },
-  { key: "holderCountry", field: "country", label: "Country" },
-] as const satisfies readonly { key: keyof Values; field: keyof HolderFields; label: string }[];
 
 type Errors = Partial<Record<keyof Values | "cover", string>>;
 
@@ -89,12 +75,6 @@ function startValues(event: StaffEvent | undefined, timeZone: string): Values {
     visibility: event?.visibility ?? "UNLISTED",
     venueId: event?.venue_id ?? NONE,
     clientId: event?.customer_account_id ?? NONE,
-    registrationMode: event?.registration_mode ?? "DETAILED",
-    holderName: (event?.holder_fields ?? DEFAULT_HOLDER_FIELDS).name,
-    holderMobile: (event?.holder_fields ?? DEFAULT_HOLDER_FIELDS).mobile,
-    holderEmail: (event?.holder_fields ?? DEFAULT_HOLDER_FIELDS).email,
-    holderAffiliation: (event?.holder_fields ?? DEFAULT_HOLDER_FIELDS).affiliation,
-    holderCountry: (event?.holder_fields ?? DEFAULT_HOLDER_FIELDS).country,
     purchaseLimit: event?.purchase_limit_per_mobile ? String(event.purchase_limit_per_mobile) : "",
     onlineSales: event?.online_sales ?? true,
     doorsAt: isoToZonedLocal(event?.doors_open_at ?? null, timeZone),
@@ -131,9 +111,7 @@ function toInput(v: Values, timeZone: string, sendSlug: boolean): EventInput {
     visibility: v.visibility,
     venue_id: v.venueId === NONE ? null : v.venueId,
     customer_account_id: v.clientId === NONE ? null : v.clientId,
-    registration_mode: v.registrationMode,
-    // All five together, as the API asks, in either mode.
-    holder_fields: { name: v.holderName, mobile: v.holderMobile, email: v.holderEmail, affiliation: v.holderAffiliation, country: v.holderCountry },
+    // 2 December 2026: what guests are asked is the event's registration form, saved on its own after the event.
     purchase_limit_per_mobile: v.purchaseLimit.trim() ? Number(v.purchaseLimit.trim()) : null,
     online_sales: v.onlineSales,
     doors_open_at: zonedLocalToIso(v.doorsAt, timeZone),
@@ -202,8 +180,11 @@ interface EventFormProps {
   organizationSlug?: string;
   venues: Venue[];
   clients: Client[];
-  /** Persist, then upload `cover` when one was picked. Throw an Error with a message to keep the form open and show it. */
-  onSubmit: (input: EventInput, cover: File | null) => Promise<void>;
+  /**
+   * Persist, then upload `cover` when one was picked, then save `form` (the registration form) when given: always for a
+   * new event, and for an existing one only when it changed. Throw an Error with a message to keep the form open.
+   */
+  onSubmit: (input: EventInput, cover: File | null, form: RegistrationForm | null) => Promise<void>;
   onCancel: () => void;
   /** Phase 9: a published event with guests already let in keeps its schedule (start, end, doors). */
   scheduleLocked?: boolean;
@@ -227,6 +208,11 @@ export function EventForm({ event, timeZone, organizationId, organizationSlug, v
   const [addingVenue, setAddingVenue] = useState(false);
   const [signupWindow, setSignupWindow] = useState(() => Boolean(start.opensAt || start.closesAt));
   const [cover, setCover] = useState<File | null>(null);
+  // The registration form: the event's own (or the one its older settings describe), a blank one for a new event until
+  // its category suggests one.
+  const [startForm] = useState<RegistrationForm>(() => event?.registration_form ?? blankForm());
+  const [form, setForm] = useState<RegistrationForm>(startForm);
+  const formChanged = JSON.stringify(form) !== JSON.stringify(startForm);
   const fileInput = useRef<HTMLInputElement>(null);
   const coverInputId = useId();
 
@@ -235,16 +221,7 @@ export function EventForm({ event, timeZone, organizationId, organizationSlug, v
   useEffect(() => () => void (coverPreview && URL.revokeObjectURL(coverPreview)), [coverPreview]);
   const coverSrc = coverPreview ?? (event?.cover ? assetUrl(event.cover.url) : undefined);
 
-  const dirty = cover !== null || (Object.keys(start) as (keyof Values)[]).some((k) => values[k] !== start[k]);
-
-  /** A hidden name means nothing else can be kept (a guest profile needs a name), so the others follow it. */
-  function setHolder(key: (typeof HOLDER_ROWS)[number]["key"], value: HolderFieldSetting) {
-    if (key === "holderName" && value === "HIDDEN") {
-      setValues((v) => ({ ...v, holderName: "HIDDEN", holderMobile: "HIDDEN", holderEmail: "HIDDEN", holderAffiliation: "HIDDEN", holderCountry: "HIDDEN" }));
-    } else {
-      setValues((v) => ({ ...v, [key]: value }));
-    }
-  }
+  const dirty = cover !== null || formChanged || (Object.keys(start) as (keyof Values)[]).some((k) => values[k] !== start[k]);
 
   function set<K extends keyof Values>(key: K, value: Values[K]) {
     setValues((v) => ({ ...v, [key]: value }));
@@ -280,10 +257,12 @@ export function EventForm({ event, timeZone, organizationId, organizationSlug, v
     if (Object.values(next).some(Boolean)) return;
     // A half-filled new venue would be lost without a word.
     if (addingVenue) return setFailure("Finish the new venue first: add it, or cancel it.");
+    const problems = formProblems(form);
+    if (problems.length > 0) return setFailure(`Finish the registration form first. ${problems.join(" ")}`);
     setFailure(null);
     setSaving(true);
     try {
-      await onSubmit(toInput(values, timeZone, slugEditable), cover);
+      await onSubmit(toInput(values, timeZone, slugEditable), cover, !editing || formChanged ? form : null);
     } catch (err) {
       setFailure(err instanceof Error ? err.message : "We couldn't save the event. Try again.");
       setSaving(false);
@@ -446,8 +425,8 @@ export function EventForm({ event, timeZone, organizationId, organizationSlug, v
                 <Textarea id="ev-description" rows={5} value={values.description} onChange={(e) => set("description", e.target.value)} placeholder="What happens, who it's for and what to bring." />
               </Field>
 
-              <Field label="Category" htmlFor="ev-category" hint="Optional. Visitors can filter by it.">
-                <Input id="ev-category" value={values.category} onChange={(e) => set("category", e.target.value)} placeholder="e.g. Conference, Music" autoComplete="off" />
+              <Field label="Category" htmlFor="ev-category" hint="Optional. Visitors can filter by it, and it picks the attendee form below.">
+                <CategoryTiles id="ev-category" organizationId={organizationId} value={values.category} onChange={(category) => set("category", category)} />
               </Field>
             </div>
           </Card>
@@ -459,58 +438,9 @@ export function EventForm({ event, timeZone, organizationId, organizationSlug, v
             </div>
             <Card>
               <div className="flex flex-col gap-5">
-                <Field label="Registration mode">
-                  <div role="radiogroup" aria-label="Registration mode" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <SelectCard
-                      selected={values.registrationMode === "QUICK"}
-                      onClick={() => set("registrationMode", "QUICK")}
-                      leading={
-                        <IconTile tone="charcoal" size="sm">
-                          <Zap />
-                        </IconTile>
-                      }
-                      title="Quick"
-                      subtitle="Buyers give one mobile number; tickets can be unnamed."
-                    />
-                    <SelectCard
-                      selected={values.registrationMode === "DETAILED"}
-                      onClick={() => set("registrationMode", "DETAILED")}
-                      leading={
-                        <IconTile tone="charcoal" size="sm">
-                          <ListChecks />
-                        </IconTile>
-                      }
-                      title="Detailed"
-                      subtitle="Collect each guest's details."
-                    />
-                  </div>
+                <Field label="Registration form" hint="What each ticket holder is asked. The category suggests a form; change it here for this event.">
+                  <RegistrationFormSection organizationId={organizationId} category={values.category} form={form} onChange={setForm} isNew={!editing} />
                 </Field>
-
-                {values.registrationMode === "DETAILED" && (
-                  <Field label="Guest details" hint={values.holderName === "HIDDEN" ? "With the name hidden, nothing else is collected: tickets are unnamed." : "What each guest is asked for."}>
-                    <div className="flex flex-col rounded-md border border-border">
-                      {HOLDER_ROWS.map((row) => {
-                        const locked = row.key !== "holderName" && values.holderName === "HIDDEN";
-                        return (
-                          <div key={row.key} className="flex flex-col gap-2 border-t border-border px-4 py-3 first:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                            <span className={locked ? "type-body text-text-faint" : "type-body text-text"}>{row.label}</span>
-                            <SegmentedControl
-                              size="sm"
-                              aria-label={`${row.label}: required, optional or hidden`}
-                              value={values[row.key]}
-                              onValueChange={(v) => !locked && setHolder(row.key, v as HolderFieldSetting)}
-                              options={[
-                                { value: "REQUIRED", label: "Required", disabled: locked },
-                                { value: "OPTIONAL", label: "Optional", disabled: locked },
-                                { value: "HIDDEN", label: "Hidden", disabled: locked },
-                              ]}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </Field>
-                )}
 
                 <Field
                   label="Purchase limit"

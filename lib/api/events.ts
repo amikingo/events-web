@@ -17,6 +17,7 @@
  */
 import { apiListAll, apiPage, apiRequest, clampPageSize } from "@/lib/api-client";
 import type { Paginated } from "@/lib/api-client";
+import type { RegistrationForm } from "@/lib/api/registration-forms";
 
 export type EventStatus = "DRAFT" | "PUBLISHED" | "CLOSED" | "CANCELLED";
 /** What to show on the badge: LIVE while a published event runs; a cancelled event stays CANCELLED. */
@@ -61,6 +62,10 @@ export interface StaffEvent {
   category: string | null;
   registration_mode: RegistrationMode;
   holder_fields: HolderFields;
+  /** The attendee registration form it uses (2 December 2026): its own copy, or the one its older settings describe. */
+  registration_form: RegistrationForm;
+  /** Whether it has its own saved copy (false: an event from before forms, never set up). */
+  registration_form_saved: boolean;
   /** Most tickets one mobile may hold at this event, across every order; null = no limit. */
   purchase_limit_per_mobile: number | null;
   /** Printed tickets: false is a paper-only event (no new public checkout; staff orders and printed batches still work). */

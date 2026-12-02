@@ -15,7 +15,7 @@ import { PhoneInput } from "@/components/ui/phone-input";
 import { ApiError } from "@/lib/api-client";
 import { checkout, startPublicPayment } from "@/lib/api/orders";
 import type { PublicOrder, PublicOrderInput } from "@/lib/api/orders";
-import { MAX_TICKETS_PER_ORDER, emptyHolder, nationalMobile, newIdempotencyKey, orderRefusalMessage, placeOrderIssues, toHolderInput, validateHolder } from "@/lib/checkout";
+import { MAX_TICKETS_PER_ORDER, emptyHolder, hasHolderErrors, nationalMobile, newIdempotencyKey, orderRefusalMessage, placeOrderIssues, toHolderInput, validateHolder } from "@/lib/checkout";
 import type { HolderDraft, HolderErrors, HolderKey } from "@/lib/checkout";
 import { phoneDigits, validatePhone } from "@/lib/marketplace/validation";
 import { formatMomentShort } from "@/lib/ethiopian-datetime";
@@ -95,7 +95,7 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
   const router = useRouter();
   const session = useSession();
   const account = session?.kind === "attendee" ? session.account : null;
-  const { ticketTypes, mode, holderFields, purchaseLimit, privacyVersion } = registration;
+  const { ticketTypes, mode, holderFields, purchaseLimit, privacyVersion, questions } = registration;
   const detailed = mode === "DETAILED";
 
   // Every public type can be picked; paid ones go on to Cheche Pay after the order is made.
@@ -154,6 +154,17 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
     if (holderErrors[index]?.[field]) setHolderErrors((e) => ({ ...e, [index]: { ...e[index], [field]: undefined } }));
   }
 
+  /** An answer to one of the event's own questions. */
+  function setAnswer(slot: string, index: number, questionKey: string, value: string) {
+    setHolders((h) => {
+      const draft = h[slot] ?? emptyHolder();
+      return { ...h, [slot]: { ...draft, answers: { ...draft.answers, [questionKey]: value } } };
+    });
+    if (holderErrors[index]?.answers?.[questionKey]) {
+      setHolderErrors((e) => ({ ...e, [index]: { ...e[index], answers: { ...e[index]?.answers, [questionKey]: "" } } }));
+    }
+  }
+
   /** Off to Cheche Pay. No link yet: "Preparing your payment…" and ask for one, at most 3 times. */
   async function goToPayment(order: PublicOrder) {
     let url = order.payment?.checkout_url ?? null;
@@ -189,8 +200,8 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
     const nextHolderErrors: Record<number, HolderErrors> = {};
     if (detailed) {
       slots.forEach((s, i) => {
-        const found = validateHolder(withFallback(i, holders[s.slot] ?? emptyHolder()), holderFields);
-        if (Object.keys(found).length > 0) nextHolderErrors[i] = found;
+        const found = validateHolder(withFallback(i, holders[s.slot] ?? emptyHolder()), holderFields, questions);
+        if (hasHolderErrors(found)) nextHolderErrors[i] = found;
       });
     }
     const next = {
@@ -221,7 +232,7 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
         quantity: quantities[t.code]!,
         // A Quick event takes no holders: its tickets are unnamed.
         ...(detailed
-          ? { holders: slots.filter((s) => s.code === t.code).map((s) => toHolderInput(withFallback(slots.indexOf(s), holders[s.slot] ?? emptyHolder()), holderFields)) }
+          ? { holders: slots.filter((s) => s.code === t.code).map((s) => toHolderInput(withFallback(slots.indexOf(s), holders[s.slot] ?? emptyHolder()), holderFields, questions)) }
           : {}),
       })),
     };
@@ -372,9 +383,11 @@ export function CheckoutForm({ organizationSlug, eventSlug, registration, timeZo
               index={i}
               ticketTypeName={s.name}
               fields={holderFields}
+              questions={questions}
               value={holders[s.slot] ?? emptyHolder()}
               errors={holderErrors[i]}
               onChange={(field, value) => setHolder(s.slot, i, field, value)}
+              onAnswer={(questionKey, value) => setAnswer(s.slot, i, questionKey, value)}
               phoneFallback={i === 0 && !mobileInTicket1 ? buyerMobileLabel || undefined : undefined}
               buyerPhone={
                 i === 0 && mobileInTicket1 ? (

@@ -99,6 +99,16 @@ export const batchQk = {
   print: (organizationId: string, eventId: string, batchId: string) => ["ticket-batches", organizationId, eventId, "print", batchId] as const,
 };
 
+/** Attendee registration forms (2 December 2026): the organizer's saved forms, defaults and suggestions. */
+export const formQk = {
+  all: (organizationId: string) => ["registration-forms", organizationId] as const,
+  library: (organizationId: string) => ["registration-forms", organizationId, "library"] as const,
+  detail: (organizationId: string, formId: string) => ["registration-forms", organizationId, "detail", formId] as const,
+  defaults: (organizationId: string) => ["registration-forms", organizationId, "defaults"] as const,
+  suggestion: (organizationId: string, category: string) => ["registration-forms", organizationId, "suggestion", category] as const,
+  event: (organizationId: string, eventId: string) => ["registration-forms", organizationId, "event", eventId] as const,
+};
+
 export const registrationQk = {
   all: (organizationId: string, eventId: string) => ["registrations", organizationId, eventId] as const,
   list: (organizationId: string, eventId: string, params: RegistrationListParams) => ["registrations", organizationId, eventId, "list", params] as const,

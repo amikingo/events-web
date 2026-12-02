@@ -20,6 +20,7 @@ import { apiPage, apiRequest, apiRequestWithStatus, clampPageSize } from "@/lib/
 import type { Paginated } from "@/lib/api-client";
 import type { Confirmation } from "@/lib/api/registrations";
 import type { RegistrationStatus } from "@/lib/api/persons";
+import type { FormAnswer } from "@/lib/api/registration-forms";
 
 export type OrderStatus = "CONFIRMED" | "PENDING_PAYMENT" | "EXPIRED" | "REFUND_REQUIRED";
 
@@ -31,6 +32,8 @@ export interface HolderInput {
   email?: string | null;
   affiliation_name?: string | null;
   country?: string | null;
+  /** 2 December 2026: answers to the event's own questions, question key → text or the chosen option's key. */
+  answers?: Record<string, string>;
 }
 
 export interface PublicOrderInput {
@@ -79,6 +82,8 @@ export interface OrderTicket {
   price: Money;
   /** null for an unnamed ticket. */
   holder: { person_id: string; first_name: string; last_name: string | null; phone: string | null; email: string | null; affiliation_name: string | null } | null;
+  /** 2 December 2026: answers to the event's own questions, as asked when answered (staff only; missing from an older API). */
+  answers?: FormAnswer[];
 }
 
 /** One order in the list: no tickets. */

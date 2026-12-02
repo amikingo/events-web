@@ -23,13 +23,14 @@ import type { StaffEvent } from "@/lib/api/events";
 import { describeApiError } from "@/lib/api/errors";
 import { issueTickets } from "@/lib/api/orders";
 import type { StaffOrderInput } from "@/lib/api/orders";
-import { BUYER_MOBILE_REQUIRED, MAX_TICKETS_PER_ORDER, emptyHolder, nationalMobile, newIdempotencyKey, orderRefusalMessage, placeOrderIssues, toHolderInput, validateHolder } from "@/lib/checkout";
+import { BUYER_MOBILE_REQUIRED, MAX_TICKETS_PER_ORDER, emptyHolder, hasHolderErrors, nationalMobile, newIdempotencyKey, orderRefusalMessage, placeOrderIssues, toHolderInput, validateHolder } from "@/lib/checkout";
 import type { HolderDraft, HolderErrors, HolderKey } from "@/lib/checkout";
 import { formatMomentShort } from "@/lib/ethiopian-datetime";
 import { phoneDigits, validatePhone } from "@/lib/marketplace/validation";
 import { rememberStaffHandover } from "@/lib/order-tokens";
 import { formatPrice, fromCents, toCents } from "@/lib/price";
 import { eventQk, orderQk, registrationQk } from "@/lib/query-keys";
+import { attendeeQuestions } from "@/lib/registration-form";
 
 /** A line of the summary card: an icon and a value, or a faint placeholder when it's empty. */
 function SummaryLine({ icon, value, empty }: { icon: ReactNode; value: string; empty: string }) {
@@ -56,6 +57,8 @@ export function IssueTicketsForm({ event, onDone }: IssueTicketsFormProps) {
   const orgId = event.organization_id;
   const detailed = (event.registration_mode ?? "DETAILED") === "DETAILED";
   const fields = event.holder_fields ?? DEFAULT_HOLDER_FIELDS;
+  // 2 December 2026: the event's registration form, in the organizer's order (the same rules as the public checkout).
+  const questions = event.registration_form ? attendeeQuestions(event.registration_form) : undefined;
 
   const ticketTypes = useQuery({ queryKey: eventQk.tickets(orgId, event.id), queryFn: ({ signal }) => listTicketTypes(orgId, event.id, signal) });
   const active = (ticketTypes.data ?? []).filter((t) => t.is_active);
@@ -125,12 +128,23 @@ export function IssueTicketsForm({ event, onDone }: IssueTicketsFormProps) {
     if (holderErrors[index]?.[field]) setHolderErrors((e) => ({ ...e, [index]: { ...e[index], [field]: undefined } }));
   }
 
+  /** An answer to one of the event's own questions. */
+  function setAnswer(slot: string, index: number, questionKey: string, value: string) {
+    setHolders((h) => {
+      const draft = h[slot] ?? emptyHolder();
+      return { ...h, [slot]: { ...draft, answers: { ...draft.answers, [questionKey]: value } } };
+    });
+    if (holderErrors[index]?.answers?.[questionKey]) {
+      setHolderErrors((e) => ({ ...e, [index]: { ...e[index], answers: { ...e[index]?.answers, [questionKey]: "" } } }));
+    }
+  }
+
   function submit() {
     const nextHolderErrors: Record<number, HolderErrors> = {};
     if (detailed) {
       slots.forEach((s, i) => {
-        const found = validateHolder(holders[s.slot] ?? emptyHolder(), fields);
-        if (Object.keys(found).length > 0) nextHolderErrors[i] = found;
+        const found = validateHolder(holders[s.slot] ?? emptyHolder(), fields, questions);
+        if (hasHolderErrors(found)) nextHolderErrors[i] = found;
       });
     }
     const next = {
@@ -152,7 +166,7 @@ export function IssueTicketsForm({ event, onDone }: IssueTicketsFormProps) {
       items: chosen.map((t) => ({
         ticket_type_id: t.id,
         quantity: quantities[t.id]!,
-        ...(detailed ? { holders: slots.filter((s) => s.id === t.id).map((s) => toHolderInput(holders[s.slot] ?? emptyHolder(), fields)) } : {}),
+        ...(detailed ? { holders: slots.filter((s) => s.id === t.id).map((s) => toHolderInput(holders[s.slot] ?? emptyHolder(), fields, questions)) } : {}),
       })),
     });
   }
@@ -299,7 +313,17 @@ export function IssueTicketsForm({ event, onDone }: IssueTicketsFormProps) {
               <Card>
                 <div className="flex flex-col gap-3">
                   {slots.map((s, i) => (
-                    <HolderCard key={s.slot} index={i} ticketTypeName={s.name} fields={fields} value={holders[s.slot] ?? emptyHolder()} errors={holderErrors[i]} onChange={(field, value) => setHolder(s.slot, i, field, value)} />
+                    <HolderCard
+                      key={s.slot}
+                      index={i}
+                      ticketTypeName={s.name}
+                      fields={fields}
+                      questions={questions}
+                      value={holders[s.slot] ?? emptyHolder()}
+                      errors={holderErrors[i]}
+                      onChange={(field, value) => setHolder(s.slot, i, field, value)}
+                      onAnswer={(questionKey, value) => setAnswer(s.slot, i, questionKey, value)}
+                    />
                   ))}
                 </div>
               </Card>

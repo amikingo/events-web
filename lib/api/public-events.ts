@@ -11,6 +11,7 @@ import type { HolderFields, RegistrationMode } from "@/lib/api/events";
 import { apiPage, apiRequest, apiRequestWithStatus, clampPageSize } from "@/lib/api-client";
 import type { Paginated } from "@/lib/api-client";
 import type { EventDisplayStatus } from "@/lib/api/events";
+import type { AttendeeQuestion } from "@/lib/registration-form";
 
 export interface PublicEventCard {
   name: string;
@@ -41,6 +42,11 @@ export interface PublicEventDetail extends PublicEventCard {
   /** Phase 7: how guests register, which details a DETAILED event asks for, and the per-mobile ticket limit. */
   registration_mode: RegistrationMode;
   holder_fields: HolderFields;
+  /**
+   * 2 December 2026: what each ticket holder is asked, in order (visible questions only). Answers are sent under each
+   * question's `key` (a choice by its option's `key`). Missing from an older API.
+   */
+  registration_form?: { version: 1; questions: AttendeeQuestion[] };
   purchase_limit_per_mobile: number | null;
   /** Phase 9: when the doors open; null = at the start time. */
   doors_open_at: string | null;

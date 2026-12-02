@@ -41,6 +41,7 @@ import { orderQk, organizationQk, venueQk } from "@/lib/query-keys";
 import { MODULE_CODES } from "@/lib/constants/modules";
 import { PrintTickets } from "./print-tickets";
 import { ReturnTicketDialog } from "./return-ticket";
+import { answersText, FormAnswers } from "@/components/checkout/form-answers";
 
 const orderPath = (eventId: string, orderId: string) => `/admin/events/${eventId}/orders/${orderId}`;
 
@@ -337,6 +338,10 @@ export function OrderPage({ event, orderId, back: backTo }: { event: StaffEvent;
     { key: "type", header: "Ticket", filterValue: (t) => t.ticket_type.name, accessor: (t) => t.ticket_type.name },
     { key: "code", header: "Code", filterValue: (t) => t.code ?? "", render: (t) => <code className="font-mono text-text">{t.code ?? "No code yet"}</code> },
     { key: "price", header: "Price", numeric: true, filterValue: (t) => t.price.amount, accessor: (t) => formatPrice(t.price.amount, t.price.currency) },
+    // 2 December 2026: answers to the event's own questions, as they were asked.
+    ...(order.tickets.some((t) => (t.answers?.length ?? 0) > 0)
+      ? [{ key: "answers", header: "Answers", filterValue: (t: OrderTicket) => answersText(t.answers), render: (t: OrderTicket) => <FormAnswers answers={t.answers} /> }]
+      : []),
     { key: "status", header: "Status", filterValue: (t) => t.status, render: (t) => <StatusPill kind="registration" status={t.status} /> },
   ];
 

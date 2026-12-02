@@ -17,6 +17,7 @@ import { apiDownload, apiPage, apiRequest, apiRequestWithStatus, clampPageSize }
 import type { Paginated } from "@/lib/api-client";
 import type { PaymentCase } from "@/lib/api/payment-cases";
 import type { PersonInput, RegistrationStatus } from "@/lib/api/persons";
+import type { FormAnswer } from "@/lib/api/registration-forms";
 
 /** The latest confirmation SMS: `PENDING` (being sent), `SENT`, `FAILED` (gave up after 5 tries) or `SKIPPED` (limit reached). `null`: no Ethiopian mobile, so none was queued. */
 export type Confirmation = { status: "PENDING" | "SENT" | "FAILED" | "SKIPPED"; sent_at: string | null } | null;
@@ -45,6 +46,8 @@ export interface Registration {
   /** The notice the public form showed; null for staff entries. */
   privacy_notice: { version: string; shown_at: string } | null;
   confirmation: Confirmation;
+  /** 2 December 2026: answers to the event's own questions, as asked when answered (missing from an older API). */
+  answers?: FormAnswer[];
   created_at: string;
   updated_at: string;
 }
@@ -65,6 +68,8 @@ export interface RegistrationInput {
   person?: PersonInput;
   /** Needed only when the event has several active ticket types. */
   ticket_type_id?: string;
+  /** 2 December 2026: answers to the event's own questions, question id → text or the chosen option's id. */
+  answers?: Record<string, string>;
 }
 
 export interface RegistrationListParams {
