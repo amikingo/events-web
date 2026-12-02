@@ -289,13 +289,13 @@ export function OrderPage({ event, orderId, back: backTo }: { event: StaffEvent;
       />
     );
   }
-  const holderName = (h: OrderTicket["holder"]) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : "Unnamed ticket");
+  const holderName = (h: OrderTicket["holder"]) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : "");
   const initials = (h: OrderTicket["holder"]) => (h ? `${h.first_name[0] ?? ""}${h.last_name?.[0] ?? ""}`.toUpperCase() || "?" : "?");
   const from = order.source === "PUBLIC" ? (order.bought_with_account ? "Online, signed in" : "Online") : "Issued by staff";
 
   /** Every code with its guest, one per line: ready to paste into a message. */
   async function copyCodes() {
-    const lines = order.tickets.map((t) => `${t.code ?? "No code yet"} · ${t.ticket_type.name} · ${holderName(t.holder)}`);
+    const lines = order.tickets.map((t) => [t.code ?? "No code yet", t.ticket_type.name, holderName(t.holder)].filter(Boolean).join(" · "));
     try {
       await navigator.clipboard.writeText([`${event.name} · order ${order.reference}`, ...lines].join("\n"));
       toast.success("Codes copied", { body: `${lines.length} ${lines.length === 1 ? "code" : "codes"} on the clipboard.` });
@@ -466,7 +466,7 @@ export function OrderPage({ event, orderId, back: backTo }: { event: StaffEvent;
         eventId={event.id}
         target={
           returning
-            ? { id: returning.id, code: returning.code, name: returning.holder ? `${holderName(returning.holder)}'s` : "this unnamed", price: returning.price }
+            ? { id: returning.id, code: returning.code, name: returning.holder ? `${holderName(returning.holder)}'s` : "this", price: returning.price }
             : null
         }
         onClose={() => setReturning(null)}

@@ -52,10 +52,10 @@ const PAGE_SIZE = 20;
 /** `+251911…`, `0911…` or `911…` with any spaces: an Ethiopian mobile, which a capped event counts places by. */
 const isEthiopianMobile = (phone: string | null | undefined) => Boolean(phone && /^(\+?251|0)?[79]\d{8}$/.test(phone.replace(/[\s()-]/g, "")));
 
-/** A guest's name; an unnamed ticket (a Quick event's order) has no guest yet. */
-const fullName = (p: { first_name: string; last_name: string | null } | null) => (p ? [p.first_name, p.last_name].filter(Boolean).join(" ") : "Unnamed ticket");
-/** "Abebe Kebede" → "Abebe Kebede's", for "Return Abebe Kebede's ticket?"; an unnamed ticket reads "this unnamed". */
-const possessive = (name: string) => (name === "Unnamed ticket" ? "this unnamed" : `${name}'s`);
+/** A guest's name; "" for a ticket without one (a Quick event's order, a printed ticket): nothing is shown then. */
+const fullName = (p: { first_name: string; last_name: string | null } | null) => (p ? [p.first_name, p.last_name].filter(Boolean).join(" ") : "");
+/** "Abebe Kebede" → "Abebe Kebede's", for "Return Abebe Kebede's ticket?"; a ticket without a name reads "this". */
+const possessive = (name: string) => (name ? `${name}'s` : "this");
 
 /** "12 of 50 places taken", or "12 confirmed" when there is no limit. */
 function placesLabel(confirmed: number, capacity: number | null): string {
@@ -127,7 +127,7 @@ function RegisterForm({ event, ticketTypes, onDone }: RegisterFormProps) {
       void queryClient.invalidateQueries({ queryKey: registrationQk.all(orgId, event.id) });
       void queryClient.invalidateQueries({ queryKey: personQk.all(orgId) });
       if (placeTaken) toast.success("Guest registered", { body: `Their code is ${registration.code}.` });
-      else toast.info("Already registered", { body: `${fullName(registration.person)} already has this place. Nothing changed.` });
+      else toast.info("Already registered", { body: `${fullName(registration.person) || "This guest"} already has this place. Nothing changed.` });
       onDone();
     },
     onError: (error) => {
@@ -740,7 +740,7 @@ export function RegistrationsTab({
         size="sm"
       >
         <ModalHeader
-          title={`Change ${ticketTarget ? fullName(ticketTarget.person) : "guest"}'s ticket type`}
+          title={`Change ${ticketTarget ? possessive(fullName(ticketTarget.person)) : "this"} ticket type`}
           subtitle="They keep their existing confirmation code. No SMS is sent."
           onClose={() => {
             if (!changeTicket.isPending) {

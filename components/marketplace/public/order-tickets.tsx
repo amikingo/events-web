@@ -9,7 +9,7 @@ import type { PublicOrder } from "@/lib/api/orders";
 import { formatPrice, isFreePrice } from "@/lib/price";
 import { usePublicTicketLook } from "@/lib/ticket-design-share";
 
-const holderName = (h: { first_name: string; last_name: string | null } | null) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : "Unnamed ticket");
+const holderName = (h: { first_name: string; last_name: string | null } | null) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : null);
 
 interface OrderTicketsProps {
   organization: { name: string; slug: string };
@@ -58,7 +58,7 @@ export function OrderTickets({ organization, event, startsAt, venue, coverUrl, t
               <Card>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-col">
-                    <span className="type-body truncate font-semibold text-text">{holderName(t.holder)}</span>
+                    {t.holder && <span className="type-body truncate font-semibold text-text">{holderName(t.holder)}</span>}
                     <span className="type-body-sm text-text-soft">{t.ticket_type.name} · can&apos;t be used</span>
                   </div>
                   <StatusPill kind="registration" status={t.status} />
