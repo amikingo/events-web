@@ -4,7 +4,8 @@ import { ApiError } from "../api-client";
 import { getPublicEvent, listPublicEvents } from "../api/public-events";
 import { getPublicVenuePin } from "../api/venue-locations";
 import type { PublicEventCard, PublicEventDetail } from "../api/public-events";
-import type { Category, City, CoverPattern, EventItem, EventSummary, Organizer, TicketType, Venue } from "../../types/marketplace";
+import type { Category, City, EventItem, EventSummary, Organizer, TicketType, Venue } from "../../types/marketplace";
+import { categoryIdFor, coverPatternFor } from "./cover";
 import { eventPhase, isFreeEvent, startingPrice } from "./event-state";
 
 /**
@@ -28,21 +29,8 @@ export interface Catalog {
   unavailable: boolean;
 }
 
-const PATTERNS: CoverPattern[] = ["rings", "grid", "arcs", "dots", "waves", "stripes", "burst", "blocks"];
-
-/** A stable pick, so an event keeps the same artwork on every visit. */
-function hash(text: string): number {
-  let h = 0;
-  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
-  return h;
-}
-
-export const slugify = (text: string): string =>
-  text
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+// The artwork and category helpers live in ./cover, so the ticket page can use them without the catalog.
+export { slugify } from "./cover";
 
 const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "?";
 
@@ -123,7 +111,6 @@ function ticketsOf(
 function eventFromCard(card: PublicEventCard): EventItem {
   const startsAt = card.starts_at ?? new Date().toISOString();
   const endsAt = card.ends_at ?? startsAt;
-  const categoryName = card.category?.trim() || "Events";
   const key = `${card.organization.slug}/${card.slug}`;
   const msUntil = Date.parse(startsAt) - Date.now();
   return {
@@ -132,7 +119,7 @@ function eventFromCard(card: PublicEventCard): EventItem {
     title: card.name,
     summary: "",
     description: [],
-    categoryId: slugify(categoryName) || "events",
+    categoryId: categoryIdFor(card.category),
     organizerId: card.organization.slug,
     format: "in-person",
     venueId: card.venue ? `${key}#venue` : undefined,
@@ -151,7 +138,7 @@ function eventFromCard(card: PublicEventCard): EventItem {
     trendingScore: Math.round(1_000_000 - Math.max(0, msUntil) / 3_600_000),
     publishedAt: startsAt,
     language: "",
-    coverPattern: PATTERNS[hash(key) % PATTERNS.length]!,
+    coverPattern: coverPatternFor(key),
     coverUrl: card.cover ? assetUrl(card.cover.url) : undefined,
     timezone: card.timezone,
   };

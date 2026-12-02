@@ -51,7 +51,7 @@ type Outcome =
   | { kind: "refused"; code: string; title: string; detail: string }
   | { kind: "offline"; code: string; key: string };
 
-const guestName = (h: CheckIn["ticket"]["holder"]) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : "Unnamed ticket");
+const guestName = (h: CheckIn["ticket"]["holder"]) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : "");
 
 /** Why a ticket can't get in, in words the person at the gate can say out loud. */
 function refusal(error: ApiError, timeZone: string): { title: string; detail: string } {
@@ -300,7 +300,7 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
                       <div className="flex flex-col items-center gap-3">
                         <p className="type-label m-0 uppercase tracking-widest opacity-70">Doors open in</p>
                         {/* The countdown: one block per unit, ticking every second. */}
-                        <CountdownTiles tone="dark" size="lg" parts={opensIn} label={`Doors open ${doorsText ?? ""}`} />
+                        <CountdownTiles parts={opensIn} label={`Doors open ${doorsText ?? ""}`} />
                         <p className="type-body-sm m-0 max-w-[360px] opacity-70">{doorsText}</p>
                       </div>
                     ) : (
@@ -343,9 +343,11 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
                 <p className="type-label m-0 uppercase tracking-widest opacity-90">
                   {outcome.kind === "admitted" ? "Let in" : outcome.kind === "already" ? "Already let in" : "Don't let in"}
                 </p>
-                <p className="m-0 font-semibold leading-tight text-[clamp(1.75rem,4vw,2.75rem)]">
-                  {outcome.kind === "admitted" || outcome.kind === "already" ? guestName(outcome.checkIn.ticket.holder) : outcome.kind === "refused" ? outcome.title : "No answer"}
-                </p>
+                {/* The guest's name when the ticket has one; nothing for a ticket without a name. */}
+                {(() => {
+                  const title = outcome.kind === "admitted" || outcome.kind === "already" ? guestName(outcome.checkIn.ticket.holder) : outcome.kind === "refused" ? outcome.title : "No answer";
+                  return title ? <p className="m-0 font-semibold leading-tight text-[clamp(1.75rem,4vw,2.75rem)]">{title}</p> : null;
+                })()}
                 <p className="type-body m-0 max-w-[420px] opacity-90">
                   {outcome.kind === "admitted"
                     ? `${outcome.checkIn.ticket.ticket_type.name} · ${outcome.checkIn.ticket.code}${outcome.checkIn.ticket.batch ? ` · Printed, batch ${outcome.checkIn.ticket.batch.number}` : ""}`
@@ -451,7 +453,7 @@ export function DoorScreen({ event, onBack, picker }: { event: StaffEvent; onBac
                         {r.kind === "admitted" ? <CheckCircle2 /> : r.kind === "refused" ? <CircleX /> : <CircleAlert />}
                       </IconTile>
                       <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="type-body-sm truncate font-medium text-text">{title}</span>
+                        {title && <span className="type-body-sm truncate font-medium text-text">{title}</span>}
                         <span className="type-body-sm truncate text-text-faint">
                           {sub} · <span className="font-mono">{code}</span>
                         </span>

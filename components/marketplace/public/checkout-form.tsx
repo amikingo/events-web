@@ -42,7 +42,7 @@ function PrivacyNotice({ version }: { version: string }) {
   );
 }
 
-const holderName = (h: { first_name: string; last_name: string | null } | null) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : "Unnamed ticket");
+const holderName = (h: { first_name: string; last_name: string | null } | null) => (h ? [h.first_name, h.last_name].filter(Boolean).join(" ") : "");
 
 /** After checkout: the reference and every code. The SMS can be late; the codes on screen are what matter. */
 function Confirmation({ order, mobileLabel, signedIn, onMore }: { order: PublicOrder; mobileLabel: string; signedIn: boolean; onMore: () => void }) {
@@ -60,8 +60,8 @@ function Confirmation({ order, mobileLabel, signedIn, onMore }: { order: PublicO
         {order.tickets.map((t, i) => (
           <li key={`${t.code ?? "pending"}-${i}`} className="flex items-center justify-between gap-3 rounded-md border border-border bg-surface-2 px-4 py-3">
             <div className="flex min-w-0 flex-col">
-              <span className="type-body m-0 truncate font-semibold text-text">{holderName(t.holder)}</span>
-              <span className="type-body-sm m-0 text-text-soft">{t.ticket_type.name}</span>
+              {t.holder && <span className="type-body m-0 truncate font-semibold text-text">{holderName(t.holder)}</span>}
+              <span className={t.holder ? "type-body-sm m-0 text-text-soft" : "type-body m-0 font-semibold text-text"}>{t.ticket_type.name}</span>
             </div>
             <span className="flex-none font-mono text-[1.25rem] font-semibold tracking-[0.14em] text-text" aria-label={t.code ? `Code ${t.code.split("").join(" ")}` : "No code yet"}>
               {t.code ?? "—"}
