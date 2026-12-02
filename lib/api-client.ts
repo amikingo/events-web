@@ -33,6 +33,8 @@ const AUTH_LIFECYCLE_PATHS = [
   "/v1/auth/staff/login",
   "/v1/auth/staff/refresh",
   "/v1/auth/staff/logout",
+  "/v1/auth/staff/forgot-password",
+  "/v1/auth/staff/reset-password",
   "/v1/auth/customer/signup",
   "/v1/auth/customer/signup/confirm",
   "/v1/auth/customer/signup/resend",
