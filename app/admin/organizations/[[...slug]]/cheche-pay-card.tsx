@@ -10,6 +10,7 @@ import { DestructiveDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Skeleton, SkeletonStack } from "@/components/ui/skeleton";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -50,8 +51,9 @@ export function ChechePayCard({ organizationId }: { organizationId: string }) {
   const settings = useQuery({ queryKey: qk(organizationId), queryFn: ({ signal }) => getChechePay(organizationId, signal) });
   const [secretKey, setSecretKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
+  const [publishableKey, setPublishableKey] = useState("");
   const [active, setActive] = useState<boolean | null>(null);
-  const [errors, setErrors] = useState<{ secretKey?: string; webhookSecret?: string }>({});
+  const [errors, setErrors] = useState<{ secretKey?: string; webhookSecret?: string; publishableKey?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
 
@@ -66,6 +68,7 @@ export function ChechePayCard({ organizationId }: { organizationId: string }) {
       // Never keep a secret once it's sent.
       setSecretKey("");
       setWebhookSecret("");
+      setPublishableKey("");
       setActive(null);
       toast.success("Cheche Pay saved", { body: next.paid_sales_available ? "Paid sales are available." : "Paid sales aren't available yet." });
     },
@@ -74,9 +77,10 @@ export function ChechePayCard({ organizationId }: { organizationId: string }) {
       setWebhookSecret("");
       const issues = error instanceof ApiError ? ((error.details as { issues?: { path?: string; message?: string; code?: string }[] } | undefined)?.issues ?? []) : [];
       if (issues.length > 0) {
-        const next: { secretKey?: string; webhookSecret?: string } = {};
+        const next: { secretKey?: string; webhookSecret?: string; publishableKey?: string } = {};
         for (const issue of issues) {
           if (issue.path === "body.webhook_secret") next.webhookSecret = issue.message;
+          else if (issue.path === "body.publishable_key") next.publishableKey = issue.message;
           else next.secretKey = issue.message;
         }
         setErrors(next);
@@ -116,6 +120,7 @@ export function ChechePayCard({ organizationId }: { organizationId: string }) {
     const input: ChechePayInput = {
       ...(secretKey.trim() ? { secret_key: secretKey.trim() } : {}),
       ...(webhookSecret.trim() ? { webhook_secret: webhookSecret.trim() } : {}),
+      ...(publishableKey.trim() ? { publishable_key: publishableKey.trim() } : {}),
       ...(active !== null || !saved?.configured ? { is_active: isActive } : {}),
     };
     if (Object.keys(input).length === 0) {
@@ -150,6 +155,18 @@ export function ChechePayCard({ organizationId }: { organizationId: string }) {
               </span>
             ) : (
               "No keys saved"
+            )}
+          </Row>
+          <Row label="Publishable key">
+            {saved.publishable_key ? (
+              <span className="flex flex-col gap-0.5">
+                <code className="break-all font-mono">{saved.publishable_key}</code>
+                {saved.key_mode && !saved.publishable_key.startsWith(`pk_${saved.key_mode}_`) && (
+                  <span className="type-body-sm text-text-soft">Not used: it doesn&apos;t match the {saved.key_mode} secret key. Save the pk_{saved.key_mode}_ key.</span>
+                )}
+              </span>
+            ) : (
+              "Not saved"
             )}
           </Row>
           <Row label="Webhook secret">{saved.has_webhook_secret ? "Saved" : "Not saved"}</Row>
@@ -207,6 +224,31 @@ export function ChechePayCard({ organizationId }: { organizationId: string }) {
               }}
             />
           </Field>
+          <Field
+            label="Publishable key"
+            htmlFor="cp-publishable"
+            error={errors.publishableKey}
+            hint={saved.publishable_key ? "Leave it empty to keep the saved key. Starts with pk_test_ or pk_live_." : "Optional. Starts with pk_test_ or pk_live_. Lets buyers pay inside the mobile app."}
+          >
+            <Input
+              id="cp-publishable"
+              autoComplete="off"
+              spellCheck={false}
+              value={publishableKey}
+              error={!!errors.publishableKey}
+              onChange={(e) => {
+                setPublishableKey(e.target.value);
+                setErrors((previous) => ({ ...previous, publishableKey: undefined }));
+              }}
+            />
+          </Field>
+          {saved.publishable_key && (
+            <div>
+              <TextLink soft onClick={() => save.mutate({ publishable_key: null })}>
+                Remove the publishable key
+              </TextLink>
+            </div>
+          )}
           <Field label="Webhook secret" htmlFor="cp-webhook" error={errors.webhookSecret} hint={saved.has_webhook_secret ? "A secret is saved. Type a new one to replace it." : "Optional. Usually starts with whsec_."}>
             <PasswordInput
               id="cp-webhook"

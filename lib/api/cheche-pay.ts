@@ -2,7 +2,7 @@
  * An organizer's Cheche Pay keys (Phase 7 step 3, Super Admin only, ORGANIZATIONS at platform scope).
  *
  *   GET    /v1/organizations/:organizationId/cheche-pay          what's saved (never a secret)
- *   PUT    /v1/organizations/:organizationId/cheche-pay          { secret_key?, webhook_secret?, is_active? }
+ *   PUT    /v1/organizations/:organizationId/cheche-pay          { secret_key?, webhook_secret?, publishable_key?, is_active? }
  *   DELETE /v1/organizations/:organizationId/cheche-pay          removes the keys for good
  *   POST   /v1/organizations/:organizationId/cheche-pay/check    { ok, reason, key_mode, checked_at }
  *
@@ -20,6 +20,8 @@ export interface ChechePaySettings {
   /** For example `sk_test_••••ab12`. */
   secret_key_masked: string | null;
   has_webhook_secret: boolean;
+  /** Public by design; null until saved, and then buyers in the mobile app pay on Cheche Pay's page. */
+  publishable_key: string | null;
   /** The address to give Cheche Pay for this organizer's webhook; null until the server knows its public address. */
   webhook_url: string | null;
   /** Active keys, and the server can reach Cheche Pay with them. */
@@ -32,6 +34,8 @@ export interface ChechePayInput {
   secret_key?: string;
   /** `null` removes it. */
   webhook_secret?: string | null;
+  /** `pk_test_…` or `pk_live_…`, of the secret key's mode; `null` removes it. */
+  publishable_key?: string | null;
   /** false stops new payments. */
   is_active?: boolean;
 }
